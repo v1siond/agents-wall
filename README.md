@@ -6,7 +6,7 @@ A card shows the last things its agent wrote and the pictures and films it made 
 
 ## Before the first start
 
-The wall runs on Linux inside Windows. It needs Node 24.2 or newer and no other package. We make the small pictures with ImageMagick (`convert`) and `ffmpeg`, so you need both.
+The wall runs on Linux inside Windows. It needs Node 24.2 or newer and nothing from npm. We make the small pictures with ImageMagick (`convert`) and `ffmpeg`, so you need both.
 
 You have to tell it where your folders are. Write them in a file called `settings.json` beside `wall.js`. Git leaves that file out.
 
