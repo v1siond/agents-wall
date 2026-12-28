@@ -1,0 +1,9 @@
+{
+  "name": "agents-wall",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A page on your own machine that shows every agent at work",
+  "type": "module",
+  "engines": { "node": ">=24.2" },
+  "scripts": { "start": "node wall.js serve", "test": "node --test" }
+}

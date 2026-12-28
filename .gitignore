@@ -1,0 +1,19 @@
+# What the wall keeps or reads on one machine
+settings.json
+names.tsv
+two-cards.json
+small/
+*.jsonl
+*.sqlite*
+*.log
+
+node_modules/
+
+# Pictures and films
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.gif
+*.mp4
+*.svg
