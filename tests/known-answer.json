@@ -1,0 +1,357 @@
+{
+ "trouble": "",
+ "unread": 0,
+ "every": 10,
+ "agents": [
+  {
+   "id": "agent-a1",
+   "name": "Hold the broom",
+   "parent": "loose",
+   "row": "loose",
+   "state": "done",
+   "opens": false,
+   "active": 1767348301,
+   "started": ""
+  },
+  {
+   "id": "loose",
+   "name": "Sweep the path",
+   "parent": null,
+   "row": "loose",
+   "state": "done",
+   "opens": false,
+   "active": 1767348300,
+   "started": ""
+  },
+  {
+   "id": "t:checker",
+   "name": "The checker",
+   "parent": "t:sower",
+   "row": "t:planner",
+   "state": "working",
+   "opens": true,
+   "active": 1767348104,
+   "started": "2026-01-02"
+  },
+  {
+   "id": "t:digger",
+   "name": "The digger",
+   "parent": "t:planner",
+   "row": "t:planner",
+   "state": "working",
+   "opens": true,
+   "active": 1767348102,
+   "started": "2026-01-02"
+  },
+  {
+   "id": "t:gardener",
+   "name": "The gardener",
+   "parent": null,
+   "row": "t:gardener",
+   "state": "waiting",
+   "opens": true,
+   "active": 1767348100,
+   "started": "2026-01-02"
+  },
+  {
+   "id": "t:idler",
+   "name": "The idler",
+   "parent": null,
+   "row": "t:idler",
+   "state": "failed",
+   "opens": true,
+   "active": 1767348106,
+   "started": "2026-01-02"
+  },
+  {
+   "id": "t:painter",
+   "name": "The painter",
+   "parent": null,
+   "row": "t:painter",
+   "state": "working",
+   "opens": true,
+   "active": 1767348105,
+   "started": "2026-01-02"
+  },
+  {
+   "id": "t:password: hunter2x",
+   "name": "[A line is hidden here, because it looks like it holds a key]",
+   "parent": null,
+   "row": "t:password: hunter2x",
+   "state": "working",
+   "opens": true,
+   "active": 1767348200,
+   "started": "2026-01-02"
+  },
+  {
+   "id": "t:planner",
+   "name": "The planner",
+   "parent": null,
+   "row": "t:planner",
+   "state": "waiting",
+   "opens": true,
+   "active": 1767348101,
+   "started": "2026-01-02"
+  },
+  {
+   "id": "t:sower",
+   "name": "The one who sows",
+   "parent": "t:planner",
+   "row": "t:planner",
+   "state": "working",
+   "opens": true,
+   "active": 1767348103,
+   "started": "2026-01-02"
+  },
+  {
+   "id": "t:stopper",
+   "name": "The stopper",
+   "parent": "t:painter",
+   "row": "t:painter",
+   "state": "stopped",
+   "opens": true,
+   "active": 1767348107,
+   "started": "2026-01-02"
+  }
+ ],
+ "cards": {
+  "agent-a1": {
+   "model": "maker-model-5-6",
+   "wrote": 1767348001,
+   "entries": [
+    {
+     "time": 1767348001,
+     "label": "",
+     "text": "Held.",
+     "pictures": []
+    }
+   ]
+  },
+  "loose": {
+   "model": "maker-model-5-6",
+   "wrote": 1767348001,
+   "entries": [
+    {
+     "time": 1767348001,
+     "label": "",
+     "text": "Swept.",
+     "pictures": []
+    }
+   ]
+  },
+  "t:checker": {
+   "model": "maker-model-5-6",
+   "wrote": 1767348004,
+   "entries": [
+    {
+     "time": 1767348001,
+     "label": "",
+     "text": "```\ncode\n[A line is hidden here, because it looks like it holds a key]\n[A line is hidden here, because it looks like it holds a key]\n[A line is hidden here, because it looks like it holds a key]\n[A line is hidden here, because it looks like it holds a key]\n\nAll good.",
+     "pictures": []
+    },
+    {
+     "time": 1767348002,
+     "label": "",
+     "text": "[A line is hidden here, because it looks like it holds a key]\n[A line is hidden here, because it looks like it holds a key]\n\u00c98\u00f1and\u00fa is a bird",
+     "pictures": []
+    },
+    {
+     "time": 1767348003,
+     "label": "",
+     "text": "[P](t3-thread://v2/56565656-aaaa-4bbb-8ccc-787878787878/thread:subagent:a1b2c3d4e5f607182) is done",
+     "pictures": []
+    },
+    {
+     "time": 1767348004,
+     "label": "",
+     "text": "[A line is hidden here, because it looks like it holds a key]",
+     "pictures": []
+    }
+   ]
+  },
+  "t:digger": {
+   "model": "maker-model-5-6",
+   "wrote": 1767348006,
+   "entries": [
+    {
+     "time": 1767348001,
+     "label": "",
+     "text": "one",
+     "pictures": []
+    },
+    {
+     "time": 1767348002,
+     "label": "",
+     "text": "half an emoji ? and a whole one \ud83c\udf31",
+     "pictures": []
+    },
+    {
+     "time": 1767348003,
+     "label": "",
+     "text": "NaN stays a word",
+     "pictures": []
+    },
+    {
+     "time": 1767348006,
+     "label": "",
+     "text": "spaces around",
+     "pictures": []
+    }
+   ]
+  },
+  "t:gardener": {
+   "model": "maker-model-5-6",
+   "wrote": 1767348002,
+   "entries": [
+    {
+     "time": 1767348001,
+     "label": "",
+     "text": "The beds lie north to south.",
+     "pictures": []
+    },
+    {
+     "time": 1767348002,
+     "label": "",
+     "text": "[A line is hidden here, because it looks like it holds a key]\nThe gate is blue.",
+     "pictures": []
+    }
+   ]
+  },
+  "t:idler": {
+   "model": "",
+   "wrote": 0,
+   "entries": []
+  },
+  "t:painter": {
+   "model": "maker-model-5-6",
+   "wrote": 1767348003,
+   "entries": []
+  },
+  "t:password: hunter2x": {
+   "model": "maker-model-5-6",
+   "wrote": 1767348001,
+   "entries": [
+    {
+     "time": 1767348001,
+     "label": "",
+     "text": "Fine.",
+     "pictures": []
+    }
+   ]
+  },
+  "t:planner": {
+   "model": "maker-model-5-6",
+   "wrote": 1767348005,
+   "entries": [
+    {
+     "time": 1767348003,
+     "label": "",
+     "text": "See <root>/art/a.png and the plan.",
+     "pictures": [
+      {
+       "path": "<root>/art/a.png",
+       "version": 1767348000,
+       "film": false
+      }
+     ]
+    },
+    {
+     "time": 1767348005,
+     "label": "Task for another agent",
+     "text": "Dig bed 4.\nThe key: \n[A line is hidden here, because it looks like it holds a key]",
+     "pictures": []
+    }
+   ]
+  },
+  "t:sower": {
+   "model": "maker-model-5-6",
+   "wrote": 1767348060,
+   "entries": [
+    {
+     "time": 1767348016,
+     "label": "",
+     "text": "Seed 6 lies in bed 2.",
+     "pictures": []
+    },
+    {
+     "time": 1767348017,
+     "label": "",
+     "text": "Seed 7 lies in bed 3.",
+     "pictures": []
+    },
+    {
+     "time": 1767348018,
+     "label": "",
+     "text": "Seed 8 lies in bed 0.",
+     "pictures": []
+    },
+    {
+     "time": 1767348019,
+     "label": "",
+     "text": "Seed 9 lies in bed 1.",
+     "pictures": []
+    },
+    {
+     "time": 1767348020,
+     "label": "",
+     "text": "Seed 10 lies in bed 2.",
+     "pictures": []
+    },
+    {
+     "time": 1767348021,
+     "label": "",
+     "text": "Seed 11 lies in bed 3.",
+     "pictures": []
+    },
+    {
+     "time": 1767348022,
+     "label": "",
+     "text": "Seed 12 lies in bed 0.",
+     "pictures": []
+    },
+    {
+     "time": 1767348023,
+     "label": "",
+     "text": "Seed 13 lies in bed 1.",
+     "pictures": []
+    },
+    {
+     "time": 1767348024,
+     "label": "",
+     "text": "Seed 14 lies in bed 2.",
+     "pictures": []
+    },
+    {
+     "time": 1767348025,
+     "label": "",
+     "text": "Seed 15 lies in bed 3.",
+     "pictures": []
+    },
+    {
+     "time": 1767348026,
+     "label": "",
+     "text": "Seed 16 lies in bed 0.",
+     "pictures": []
+    },
+    {
+     "time": 1767348027,
+     "label": "",
+     "text": "Seed 17 lies in bed 1.",
+     "pictures": []
+    },
+    {
+     "time": 1767348028,
+     "label": "",
+     "text": "Seed 18 lies in bed 2.",
+     "pictures": []
+    },
+    {
+     "time": 1767348029,
+     "label": "",
+     "text": "Seed 19 lies in bed 3.",
+     "pictures": []
+    }
+   ]
+  }
+ }
+}

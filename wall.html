@@ -1,0 +1,296 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>The agents at work</title>
+<meta name="viewport" content="width=device-width">
+<style>
+:root{--w:290px;--h:225px}
+:root[data-size=small]{--w:215px;--h:170px}
+:root[data-size=large]{--w:420px;--h:330px}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{overflow-anchor:none}
+body{font:16px sans-serif;background:#111;color:#eee;margin:0}
+button,input{font:inherit;background:#2a2a2a;color:#eee;border:1px solid #999;border-radius:6px;padding:8px 14px;min-height:44px}
+button{cursor:pointer}button[aria-pressed=true]{background:#5cc489;color:#000;border-color:#5cc489}
+:focus-visible{outline:3px solid #ffb454;outline-offset:2px}
+nav{position:sticky;top:0;background:#1b1b1b;padding:10px 20px;display:flex;gap:8px 20px;flex-wrap:wrap;align-items:center;border-bottom:1px solid #333;z-index:5}
+nav h1{font-size:18px;margin:0}.group{display:flex;gap:6px;align-items:center}small,.quiet{color:#bbb;font-size:14px}
+#past-switch{margin-left:auto}
+.warn{background:#5a1616;color:#fff;border-radius:6px;padding:12px 16px;margin:12px 20px 0}
+#all{display:flex;align-items:flex-start}
+main{flex:1;min-width:0;padding:8px 20px 60vh}
+aside{width:340px;flex:none;position:sticky;top:66px;max-height:calc(100vh - 66px);overflow:auto;background:#1b1b1b;border-left:1px solid #333;padding:14px}
+aside h2{font-size:16px;margin:0 0 10px}aside .group{flex-wrap:wrap;margin-bottom:10px}
+aside li{list-style:none;margin:0 0 6px}aside ul{margin:0;padding:0}aside li button{width:100%;text-align:left}
+section{padding:14px 0 18px;border-bottom:1px solid #333}
+section>header{display:flex;gap:12px;align-items:center;margin-bottom:10px;min-height:44px;flex-wrap:wrap}section h2{font-size:19px;margin:0}
+.row{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--w)),1fr));gap:12px}
+.agent{min-width:0}
+.slot{position:relative;height:var(--h)}
+article{position:absolute;left:0;top:0;width:100%;height:100%;background:#000;border:1px solid #888;border-radius:6px;display:flex;flex-direction:column;overflow:hidden;cursor:pointer;transition:width .14s,height .14s,left .14s,top .14s}
+article.working{border-color:#5cc489}article.fresh{animation:fresh 2.5s}
+@keyframes fresh{from{box-shadow:0 0 0 4px #ffb454}to{box-shadow:0 0 0 4px #ffb45400}}
+.head{padding:6px 9px;background:#1b1b1b;flex:none}
+.head button{all:unset;cursor:pointer;width:100%;box-sizing:border-box}.head button:disabled{cursor:default}.head button:focus-visible{outline:3px solid #ffb454;outline-offset:2px}
+.head button,.head b{color:#fff;font-weight:bold;text-decoration:none;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.head small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.head small b{display:inline!important;font-size:inherit!important}.working .head small b{color:#6fdc9d}
+.stream{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column-reverse;font-size:12px;line-height:1.35}
+.entries{padding:6px 9px}
+.entry{margin-top:7px;overflow-wrap:anywhere}.entry p{margin:0;white-space:pre-wrap}.entry small{font-size:inherit}
+.when{display:none}
+.shots{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.shots img{display:block;height:calc(var(--h)*.42);max-width:100%;object-fit:contain;background:#222;border-radius:4px}
+.shots a{position:relative;color:#fff}.shots span{position:absolute;left:4px;bottom:4px;background:#000c;padding:2px 6px;border-radius:4px;font-size:12px}
+.big article{z-index:4;border-width:2px;box-shadow:0 12px 50px #000}
+.big .stream{font-size:15px;line-height:1.5;overflow:auto;overscroll-behavior:contain}.big .entries{padding:10px 16px}
+.big .head button,.big .head b{font-size:17px;white-space:normal}.big .head small{font-size:14px}
+.big .entry{margin-top:14px}.big .when{display:block}
+.big .shots img{height:auto;max-height:300px}
+@media (prefers-reduced-motion:reduce){article{transition:none}article.fresh{animation:none;outline:3px solid #ffb454}}
+</style>
+<nav><h1>Agents at work</h1><small id="count" role="status">Reading the agents</small>
+<label class="group">Search <input id="search" type="search" title="Shows the agents and threads whose name holds these words"></label>
+<div class="group" role="group" aria-label="Card size"><span>Card size</span>
+<button data-size="small" title="Small cards, so more agents fit">Small</button><button data-size="medium" title="Cards of the middle size">Medium</button><button data-size="large" title="Large cards, for a wall over several screens">Large</button></div>
+<button id="past-switch" aria-pressed="false" title="Opens the list of the threads with no agent at work">Past threads</button></nav>
+<p class="warn" id="trouble" role="alert" hidden></p>
+<div id="all"><main id="wall"></main>
+<aside id="past" hidden><h2>Past threads</h2>
+<div class="group" role="group" aria-label="How far back">
+<button data-hours="6" title="Shows the past agents that wrote in this time">6 hours</button><button data-hours="12" title="Shows the past agents that wrote in this time">12 hours</button><button data-hours="24" title="Shows the past agents that wrote in this time">24 hours</button><button data-hours="0" title="Shows the past agents that wrote in this time">All</button></div>
+<ul id="past-list"></ul></aside></div>
+<script>
+const $ = id => document.getElementById(id);
+const make = (tag, look = '', text = '') => { const e = document.createElement(tag); e.className = look; e.textContent = text; return e; };
+const STATES = {working: 'Working now', waiting: 'Waiting for its helpers', done: 'Done', stopped: 'Stopped', failed: 'Failed', idle: 'Idle'};
+const REST_MS = 250, FAILED_AFTER_MS = 30000;
+const kept = JSON.parse(localStorage.wall || '{}');
+const choice = {size: kept.size || 'medium', hours: kept.hours || 0, past: !!kept.past, search: ''};
+const open = new Set(), content = new Map(), agents = new Map(), cards = new Map(), rows = new Map();
+let from = {changed: 0, started: 0}, now = Date.now() / 1000, first = true, grown = null, lastGood = Date.now(), every = 10000;
+
+const current = agent => agent.state === 'working' || agent.state === 'waiting';
+const ago = seconds => {
+  const minutes = Math.max(0, Math.floor((now - seconds) / 60));
+  if (minutes < 1) return 'less than a minute ago';
+  if (minutes < 60) return minutes === 1 ? '1 minute ago' : minutes + ' minutes ago';
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return hours === 1 ? '1 hour ago' : hours + ' hours ago';
+  return Math.floor(hours / 24) + ' days ago';
+};
+const clock = seconds => new Date(seconds * 1000).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+const modelName = id => (id || '').replace(/^[a-z]+-(?=[a-z])/, '').replace(/-(\d+)-(\d+).*$/, ' $1.$2').replace(/^./, c => c.toUpperCase());
+const atWork = group => {
+  const count = state => group.filter(agent => agent.state === state).length;
+  return [count('working') && count('working') + ' working', count('waiting') && count('waiting') + ' waiting for helpers'].filter(Boolean).join(', ');
+};
+const setText = (element, text) => { if (element.textContent !== text) element.textContent = text; };
+
+function pictureOf(one) {
+  const query = '?path=' + encodeURIComponent(one.path) + '&v=' + one.version;
+  const name = one.path.split('/').pop();
+  const image = make('img');
+  image.src = '/small' + query; image.alt = name; image.loading = 'lazy';
+  image.onerror = () => { image.remove(); };
+  if (!one.film) return image;
+  const film = make('a');
+  film.href = '/file' + query; film.target = '_blank'; film.title = 'Plays ' + name; film.append(image, make('span', '', 'Film'));
+  return film;
+}
+
+function entryOf(entry) {
+  const box = make('div', 'entry');
+  box.dataset.key = entry.id + ':' + entry.pictures.map(p => p.path + p.version);
+  box.append(make('small', 'when', clock(entry.time)));
+  if (entry.label) box.append(make('small', '', entry.label));
+  if (entry.text) box.append(make('p', '', entry.text));
+  if (entry.pictures.length) { const shots = make('div', 'shots'); shots.append(...entry.pictures.map(pictureOf)); box.append(shots); }
+  return box;
+}
+
+function newCard(id) {
+  const box = make('div', 'agent'), slot = make('div', 'slot'), article = make('article');
+  const head = make('div', 'head'), name = make('button'), line = make('small'), stream = make('div', 'stream'), entries = make('div', 'entries');
+  head.append(name, line); stream.append(entries); article.append(head, stream); slot.append(article); box.append(slot);
+  const card = {id, box, slot, article, name, line, stream, entries, shown: -1};
+  let rest;
+  slot.addEventListener('pointerenter', () => { rest = setTimeout(() => grow(card), REST_MS); });
+  slot.addEventListener('pointerleave', () => { clearTimeout(rest); shrink(card); });
+  name.onfocus = () => { if (name.matches(':focus-visible')) grow(card); };
+  name.onblur = () => shrink(card);
+  name.onclick = () => openThread(card);
+  article.onclick = event => { if (!event.target.closest('a, button') && !String(getSelection())) name.click(); };
+  cards.set(id, card);
+  return card;
+}
+
+async function openThread(card) {
+  const told = await fetch('/open?id=' + encodeURIComponent(card.id), {method: 'POST'})
+    .then(async answer => answer.ok ? '' : await answer.text(), () => 'the wall is not answering.');
+  if (!told) return;
+  $('trouble').hidden = false;
+  setText($('trouble'), 'This thread did not open: ' + told);
+}
+
+function grow(card) {
+  if (grown) shrink(grown);
+  grown = card;
+  const place = card.slot.getBoundingClientRect(), page = document.documentElement;
+  const top = document.querySelector('nav').offsetHeight + 8;
+  const width = Math.min(680, page.clientWidth - 24), height = Math.min(640, innerHeight - top - 12);
+  const left = Math.max(12, Math.min(place.left + place.width / 2 - width / 2, page.clientWidth - width - 12));
+  const down = Math.max(top, Math.min(place.top + place.height / 2 - height / 2, innerHeight - height - 12));
+  Object.assign(card.article.style, {width: width + 'px', height: height + 'px', left: left - place.left + 'px', top: down - place.top + 'px'});
+  card.slot.classList.add('big');
+}
+function shrink(card) {
+  if (grown !== card) return;
+  grown = null;
+  card.article.removeAttribute('style');
+  card.slot.classList.remove('big');
+  card.stream.scrollTop = 0;
+}
+
+function fill(card, agent) {
+  const data = content.get(agent.id);
+  setText(card.name, agent.name);
+  card.name.title = agent.opens ? 'Opens this thread in the chat app' : 'This agent has no thread in the chat tool';
+  card.name.disabled = !agent.opens;
+  const state = make('b', '', STATES[agent.state]);
+  const rest = [data ? 'last wrote ' + ago(data.wrote || agent.active) : 'its thread is being read', data && modelName(data.model)].filter(Boolean).join(', ');
+  if (card.line.textContent !== state.textContent + ', ' + rest) card.line.replaceChildren(state, ', ' + rest);
+  card.article.classList.toggle('working', agent.state === 'working');
+  if (!data || card.shown === data.changed) return;
+  const old = new Map([...card.entries.children].map(e => [e.dataset.key, e]));
+  const next = data.entries.map(entryOf).map(e => old.get(e.dataset.key) || e);
+  const added = next.some(e => !old.has(e.dataset.key));
+  put(card.entries, next.length ? next : [make('div', 'entry quiet', 'It has not written anything yet.')]);
+  if (added && card.shown >= 0) { card.article.classList.remove('fresh'); void card.article.offsetWidth; card.article.classList.add('fresh'); }
+  card.shown = data.changed;
+}
+
+// Moves only what is out of place, so a card under the pointer and a picture already loaded stay as they are.
+function put(parent, children) {
+  const wanted = new Set(children);
+  [...parent.childNodes].forEach(node => { if (!wanted.has(node)) node.remove(); });
+  children.forEach((child, place) => { if (parent.childNodes[place] !== child) parent.insertBefore(child, parent.childNodes[place] || null); });
+}
+
+const inOrder = (a, b) => current(b) - current(a) || (current(a) ? b.started.localeCompare(a.started) : b.active - a.active);
+
+function newRow(id) {
+  const box = make('section'), head = make('header'), title = make('h2'), line = make('small'), more = make('button');
+  const row = make('div', 'row');
+  more.title = 'The agents of this thread that have finished, in the same layout';
+  more.onclick = () => { open.has(id) ? open.delete(id) : open.add(id); draw(); ask(); };
+  head.append(title, line, more); box.append(head, row);
+  rows.set(id, {box, title, line, more, row});
+  return rows.get(id);
+}
+
+function draw() {
+  const words = choice.search.toLowerCase().split(/\s+/).filter(Boolean);
+  const named = agent => words.every(word => agent.name.toLowerCase().includes(word));
+  const recent = agent => !choice.hours || now - agent.active < choice.hours * 3600;
+  const groups = new Map();
+  agents.forEach(agent => { if (!groups.has(agent.row)) groups.set(agent.row, []); groups.get(agent.row).push(agent); });
+  const shownRows = [], pastRows = [];
+  groups.forEach((group, id) => {
+    const main = agents.get(id), working = group.filter(current);
+    const past = group.filter(agent => !current(agent) && (recent(agent) || agent === main));
+    const matches = named(main) || group.some(named);
+    if (!working.length && recent({active: Math.max(...group.map(a => a.active))}) && matches) pastRows.push({main, count: group.length, active: Math.max(...group.map(a => a.active))});
+    if (!working.length && !open.has(id)) return;
+    const visible = new Set(open.has(id) ? [...working, ...past] : working);
+    if (words.length && !named(main)) [...visible].forEach(agent => { if (!named(agent)) visible.delete(agent); });
+    if (!visible.size) return;
+    [...visible].forEach(agent => { for (let up = agent; up; up = agents.get(up.parent)) visible.add(up); });
+    shownRows.push({id, main, group, visible, working: working.length, past: past.length});
+  });
+  shownRows.sort((a, b) => !!b.working - !!a.working || inOrder(a.main, b.main));
+
+  const anchor = scrollY > 0 && [...document.querySelectorAll('section')].find(e => e.getBoundingClientRect().bottom > 80);
+  const before = anchor && anchor.getBoundingClientRect().top;
+  if (!grown) put($('wall'), shownRows.length ? shownRows.map(drawRow) : [make('p', 'quiet', words.length ? 'No agent at work has a name with these words.' : first ? 'Reading the agents.' : 'No agent is working now. The threads of before are under Past threads.')]);
+  else shownRows.forEach(row => row.visible.forEach(agent => { const card = cards.get(agent.id); if (card) fill(card, agent); }));
+  if (anchor && anchor.isConnected) scrollBy(0, anchor.getBoundingClientRect().top - before);
+
+  pastRows.sort((a, b) => b.active - a.active);
+  $('past').hidden = !choice.past;
+  if (choice.past) drawPast(pastRows);
+  if (!first) setText($('count'), atWork([...agents.values()]) || 'No agent is working');
+}
+
+function drawRow({id, main, group, visible, working, past}) {
+  const row = rows.get(id) || newRow(id);
+  setText(row.title, main.name);
+  setText(row.line, working ? atWork(group) : 'No agent at work, last wrote ' + ago(Math.max(...group.map(a => a.active))));
+  row.more.hidden = !open.has(id) && !past;
+  setText(row.more, open.has(id) ? (working ? 'Hide past agents' : 'Close this thread') : past === 1 ? 'Show 1 past agent' : 'Show ' + past + ' past agents');
+  const under = new Map();
+  [...visible].sort(inOrder).forEach(agent => { if (agent.parent) under.set(agent.parent, [...(under.get(agent.parent) || []), agent]); });
+  // The director, then its helpers, then theirs. A card added to the list while it is walked brings its own helpers after it.
+  const ranked = [main];
+  for (const agent of ranked) ranked.push(...(under.get(agent.id) || []));
+  put(row.row, ranked.map(agent => { const card = cards.get(agent.id) || newCard(agent.id); fill(card, agent); return card.box; }));
+  return row.box;
+}
+
+function drawPast(list) {
+  const key = JSON.stringify([list.map(one => [one.main.id, one.main.name, one.count, ago(one.active)]), [...open]]);
+  if (drawPast.key === key) return;
+  drawPast.key = key;
+  $('past-list').replaceChildren(...(list.length ? list.map(({main, count, active}) => {
+    const item = make('li'), button = make('button', '', main.name);
+    button.append(make('br'), make('small', '', (count === 1 ? '1 agent' : count + ' agents') + ', last wrote ' + ago(active)));
+    button.setAttribute('aria-pressed', open.has(main.id));
+    button.onclick = () => {
+      if (open.has(main.id)) { open.delete(main.id); draw(); return; }
+      open.add(main.id); draw(); ask();
+      rows.get(main.id)?.box.scrollIntoView({block: 'center'});
+    };
+    item.append(button);
+    return item;
+  }) : [make('li', 'quiet', 'No past thread in this time.')]));
+}
+
+async function ask() {
+  clearTimeout(ask.next);
+  const turn = ask.turn = (ask.turn || 0) + 1;
+  let soon = false;
+  try {
+    const query = new URLSearchParams([['since', from.changed], ['started', from.started], ...[...open].map(id => ['open', id])]);
+    const answer = await fetch('/cards.json?' + query, {signal: AbortSignal.timeout(20000)});
+    if (!answer.ok) throw new Error(answer.status);
+    const got = await answer.json();
+    if (turn !== ask.turn) return;
+    from = {changed: got.changed, started: got.started}; now = got.now; every = got.every * 1000; lastGood = Date.now();
+    Object.entries(got.cards).forEach(([id, card]) => content.set(id, card));
+    agents.clear(); got.agents.forEach(agent => agents.set(agent.id, agent));
+    first = !got.agents.length;
+    soon = first || got.unread > 0;
+    $('trouble').hidden = !got.trouble; setText($('trouble'), got.trouble);
+    draw();
+  } catch (error) {
+    if (turn !== ask.turn) return;
+    if (Date.now() - lastGood > FAILED_AFTER_MS || first) {
+      $('trouble').hidden = false;
+      setText($('trouble'), 'The wall is not answering, so what you see is from ' + clock(lastGood / 1000) + '. It goes on by itself once its program runs again.');
+    }
+  }
+  ask.next = setTimeout(ask, soon ? 1500 : every);
+}
+
+function keep() {
+  localStorage.wall = JSON.stringify({size: choice.size, hours: choice.hours, past: choice.past});
+  document.documentElement.dataset.size = choice.size;
+  document.querySelectorAll('[data-size]').forEach(b => { if (b.tagName === 'BUTTON') b.setAttribute('aria-pressed', b.dataset.size === choice.size); });
+  document.querySelectorAll('[data-hours]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.hours === choice.hours));
+  $('past-switch').setAttribute('aria-pressed', choice.past);
+  draw();
+}
+document.querySelectorAll('button[data-size]').forEach(b => { b.onclick = () => { choice.size = b.dataset.size; keep(); }; });
+document.querySelectorAll('[data-hours]').forEach(b => { b.onclick = () => { choice.hours = +b.dataset.hours; keep(); }; });
+$('past-switch').onclick = () => { choice.past = !choice.past; keep(); };
+$('search').oninput = event => { choice.search = event.target.value; draw(); };
+keep(); ask();
+</script></html>

@@ -1,0 +1,320 @@
+// The wall of every agent at work, as a page on this machine.
+//
+//     node wall.js serve
+//     node wall.js serve --port 8790
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { pipeline } from 'node:stream';
+import { setImmediate as breath } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import * as pictures from './pictures.js';
+import * as sessions from './sessions.js';
+import * as threads from './threads.js';
+import * as windows from './windows.js';
+
+const HERE = import.meta.dirname;
+const PORT = 8790;
+const LOOK_EVERY_MS = 4000;
+const PAGE_EVERY_SECONDS = 10;
+const WORKING_WITHIN_SECONDS = 120;
+export const OPEN_KEPT_SECONDS = 60;
+const RANGE = /^bytes=(\d+)-(\d*)$/;
+const LINE_ENDS = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/;
+const POLICY = "default-src 'none'; img-src 'self'; media-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'";
+
+const seconds = () => Date.now() / 1000;
+
+// The folders the wall reads. They differ on every machine, so they stand in settings.json, which git ignores.
+export function readSettings(file) {
+  try {
+    const given = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!Array.isArray(given.pictures)) throw new TypeError('pictures must be a list of folders');
+    return {sessions: folder(given.sessions), chatTool: folder(given.chat_tool), pictures: given.pictures.map(folder)};
+  } catch (error) {
+    throw new Error(`The folders can't be read from ${file} (${error.message}). The README shows what it holds.`);
+  }
+}
+
+function folder(name) {
+  if (typeof name !== 'string') throw new TypeError('a folder must be written as text');
+  return name.replace(/^~(?=\/|$)/, os.homedir()).replace(/\$(?:\{(\w+)\}|(\w+))/g, (whole, a, b) => process.env[a ?? b] ?? whole);
+}
+
+// What every agent is, kept current by one loop. The page asks for it and never waits for a file to be read.
+export class Wall {
+  constructor(settings, names) {
+    Object.assign(this, {sessionFiles: settings.sessions, chatTool: settings.chatTool, names});
+    this.find = pictures.findIn(settings.pictures);
+    this.started = Math.floor(seconds());
+    this.environment = fs.readFileSync(path.join(this.chatTool, 'environment-id'), 'utf8').trim();
+    this.agents = new Map();
+    this.streams = new Map();
+    this.cards = new Map();
+    this.opened = new Map();
+    this.changed = this.unread = 0;
+    this.trouble = '';
+    this.known = {found: new Map(), bySession: new Map()};
+    this.wake = () => {};
+  }
+
+  async keepCurrent() {
+    for (;;) {
+      const woken = new Promise(wake => { this.wake = wake; });
+      await this.lookSafely();
+      let timer;
+      await Promise.race([woken, new Promise(done => { timer = setTimeout(done, LOOK_EVERY_MS); })]);
+      clearTimeout(timer);
+    }
+  }
+
+  // The loop must outlive any fault, or the page would show old cards as if they were new.
+  async lookSafely() {
+    try {
+      await this.look();
+    } catch (error) {
+      this.unread = 0;
+      this.trouble = `The last look failed, so what you see may be old. The fault: ${error.name}, ${error.message}`;
+    }
+  }
+
+  async look() {
+    this.trouble = '';
+    this.readChatTool();
+    const agents = this.agents = this.listAgents(), wanted = this.wanted(agents);
+    for (const [count, key] of wanted.entries()) {
+      this.unread = wanted.length - count;
+      await breath(); // the page is answered between two files
+      try {
+        this.readCard(key, agents.get(key));
+      } catch (error) { // one odd file must not stop the cards after it
+        this.trouble = `The thread of ${agents.get(key).name} can't be read now: ${error.message}.`;
+      }
+    }
+    this.unread = 0;
+    // A closed thread is no longer sent. Its stream stays, so opening it again is quick.
+    this.cards = new Map(wanted.filter(key => this.cards.has(key)).map(key => [key, this.cards.get(key)]));
+  }
+
+  readChatTool() {
+    try {
+      this.known = threads.readThreads(path.join(this.chatTool, 'statev2.sqlite'));
+    } catch (error) {
+      if (error.code !== 'ERR_SQLITE_ERROR') throw error;
+      this.trouble = "The chat tool's records can't be read now, so names and states may be old.";
+    }
+  }
+
+  // One agent per thread. A thread that was started again has several files, and the newest one is its stream.
+  listAgents() {
+    const {found, bySession} = this.known, names = readNames(this.names), agents = new Map();
+    for (const file of sessionFiles(this.sessionFiles)) {
+      const stem = path.basename(file, '.jsonl'), key = bySession.get(stem) ?? stem;
+      const active = fs.statSync(file, {throwIfNoEntry: false})?.mtimeMs / 1000;
+      if (Number.isNaN(active) || agents.get(key)?.active >= active) continue; // removed since the folder was listed, or an older file
+      agents.set(key, {id: key, path: file, active, thread: found.get(key), hand: names.get(key) || names.get(stem)});
+    }
+    const all = [...agents.values()];
+    const owners = all.filter(agent => !agent.thread).map(agent => [agent.id, ownerOf(agent.path, bySession)]);
+    const above = new Map([...owners, ...threads.placed(found, agents.keys())]);
+    const states = threads.withWaiting(new Map([...owners, ...threads.parentOf(found)]), new Map(all.map(agent => [agent.id, stateOf(agent)])));
+    for (const agent of all) {
+      agent.parent = agents.has(above.get(agent.id)) ? above.get(agent.id) : null;
+      agent.state = states.get(agent.id);
+      agent.name = agent.hand || this.nameOf(agent);
+      agent.link = agent.thread ? threads.link(this.environment, agent.id) : '';
+    }
+    for (const agent of all) agent.row = topOf(agents, agent);
+    return agents;
+  }
+
+  linkOf(key) { return this.agents.get(key)?.link ?? ''; }
+
+  nameOf(agent) {
+    if (agent.thread) return sessions.hideSecrets(agent.thread.title);
+    const stream = this.streamOf(agent);
+    try {
+      if (!stream.name) stream.readHead();
+    } catch { // one odd file must not take the other agents off the wall
+      return "An agent whose file can't be read";
+    }
+    return stream.name || 'An agent without a name';
+  }
+
+  streamOf(agent) {
+    if (this.streams.get(agent.id)?.path !== agent.path) this.streams.set(agent.id, new sessions.Stream(agent.path, this.find));
+    return this.streams.get(agent.id);
+  }
+
+  // The agents at work, and everyone in the opened rows. The newest are read first.
+  wanted(agents) {
+    const oldest = seconds() - OPEN_KEPT_SECONDS;
+    this.opened = new Map([...this.opened].filter(([, at]) => at > oldest));
+    return [...agents.values()].filter(agent => isCurrent(agent) || this.opened.has(agent.row))
+      .sort((a, b) => isCurrent(b) - isCurrent(a) || b.active - a.active).map(agent => agent.id);
+  }
+
+  readCard(key, agent) {
+    const stream = this.streamOf(agent);
+    if (!stream.refresh() && this.cards.has(key)) return;
+    this.changed += 1;
+    this.cards.set(key, {changed: this.changed, model: stream.model, wrote: stream.active, entries: stream.entries});
+  }
+
+  openRows(rows) {
+    const known = rows.filter(row => this.agents.has(row)), isNew = known.some(row => !this.opened.has(row));
+    known.forEach(row => this.opened.set(row, seconds()));
+    if (isNew) this.wake();
+  }
+
+  // Every agent in short, and the content of the cards that changed since the page asked last.
+  snapshot(since, started) {
+    const from = started === this.started ? since : 0;
+    const agents = [...this.agents.values()].map(({id, name, parent, row, state, link, active, thread}) =>
+      ({id, name, parent, row, state, opens: Boolean(link), active: Math.floor(active), started: thread ? thread.started : ''}));
+    const cards = Object.fromEntries([...this.cards].filter(([, card]) => card.changed > from));
+    return {now: Math.floor(seconds()), started: this.started, changed: this.changed, unread: this.unread, trouble: this.trouble,
+      every: PAGE_EVERY_SECONDS, agents, cards};
+  }
+}
+
+function sessionFiles(top) {
+  const files = place => {
+    try {
+      return fs.readdirSync(place).filter(name => name.endsWith('.jsonl')).map(name => path.join(place, name));
+    } catch {
+      return []; // most sessions have no folder of helpers
+    }
+  };
+  const folders = fs.existsSync(top) ? fs.readdirSync(top).filter(name => !name.endsWith('.jsonl')) : [];
+  return [...files(top), ...folders.flatMap(name => files(path.join(top, name, 'subagents')))];
+}
+
+// A helper's file lies in a folder named after the session that started it.
+function ownerOf(file, bySession) {
+  const [owner, inside] = file.split('/').slice(-3);
+  return inside === 'subagents' ? bySession.get(owner) ?? owner : null;
+}
+
+function stateOf(agent) {
+  if (agent.thread) return agent.thread.state;
+  return seconds() - agent.active < WORKING_WITHIN_SECONDS ? 'working' : 'done';
+}
+
+const isCurrent = agent => agent.state === 'working' || agent.state === 'waiting';
+
+function topOf(agents, agent) {
+  const seen = new Set();
+  let top = agent;
+  while (top.parent && !seen.has(top.id)) {
+    seen.add(top.id);
+    top = agents.get(top.parent);
+  }
+  return top.id;
+}
+
+// Names given by hand: the id of a thread or a session, a tab, the name.
+function readNames(file) {
+  if (!fs.existsSync(file)) return new Map();
+  return new Map(fs.readFileSync(file, 'utf8').split(LINE_ENDS).filter(line => !line.startsWith('#') && line.includes('\t'))
+    .map(line => [line.slice(0, line.indexOf('\t')).trim(), line.slice(line.indexOf('\t') + 1).trim()]));
+}
+
+// An agent can write half an emoji, which no answer can carry.
+export const asJson = found => Buffer.from(JSON.stringify(found, (_, value) => (typeof value === 'string' ? value.replace(/\p{Surrogate}/gu, '?') : value)));
+
+const number = (asked, name) => (/^\d+$/.test(asked.get(name) ?? '') ? Number(asked.get(name)) : 0);
+
+export function makeServer(wall, folders, handOver = windows.handOver) {
+  const roots = pictures.realRoots(folders);
+  const askedFile = asked => pictures.servable(asked.get('path') ?? '', roots);
+
+  const pages = {
+    '/': (asked, reply) => answer(reply, 200, fs.readFileSync(path.join(HERE, 'wall.html')), 'text/html; charset=utf-8'),
+    '/cards.json': (asked, reply) => {
+      wall.openRows(asked.getAll('open'));
+      answer(reply, 200, asJson(wall.snapshot(number(asked, 'since'), number(asked, 'started'))), 'application/json; charset=utf-8');
+    },
+    '/small': async (asked, reply) => {
+      const copy = await pictures.smallCopy(askedFile(asked), path.join(HERE, 'small'));
+      answer(reply, 200, fs.readFileSync(copy), 'image/jpeg', 'max-age=86400');
+    },
+    '/file': (asked, reply, range) => giveFile(askedFile(asked), reply, RANGE.exec(range ?? '')),
+  };
+  const actions = {
+    // The request only names an agent of the wall. The link is ours, so no text of the request reaches Windows.
+    '/open': async (asked, reply) => {
+      const link = wall.linkOf(asked.get('id') ?? '');
+      if (!link) return refuse(reply, 403, 'There is no such thread on the wall.');
+      const fault = await handOver(link);
+      if (fault) return refuse(reply, 502, fault);
+      answer(reply, 200, Buffer.from('The thread is opening.\n'), 'text/plain; charset=utf-8');
+    },
+  };
+  const methods = {GET: pages, POST: actions};
+
+  const server = http.createServer(async (request, reply) => {
+    const {port} = server.address(), own = [`127.0.0.1:${port}`, `localhost:${port}`], routes = methods[request.method];
+    if (!routes) return refuse(reply, 501, 'The wall does not know this method.');
+    // A browser names the page that asks, so another site can't open threads through the wall.
+    if (routes === actions && !own.some(name => request.headers.origin === `http://${name}`)) return refuse(reply, 403, "Only the wall's own page may ask this.");
+    // Another site could point its own name at this machine and read the wall, so only our own names are answered.
+    if (!own.includes(request.headers.host)) return refuse(reply, 403, 'This page is only for this machine.');
+    const [, address, query] = /^([^?#]*)\??([^#]*)/.exec(request.url);
+    if (!Object.hasOwn(routes, address)) return refuse(reply, 404, 'There is no such page.');
+    try {
+      await routes[address](new URLSearchParams(query), reply, request.headers.range);
+    } catch (error) {
+      if (reply.headersSent) return reply.destroy();
+      if (error instanceof pictures.Refused) return refuse(reply, 403, error.message);
+      refuse(reply, 500, 'The wall could not answer this.');
+    }
+  });
+  return server;
+}
+
+function giveFile(source, reply, part) {
+  const {size} = fs.statSync(source), first = part ? Number(part[1]) : 0;
+  const last = part?.[2] ? Math.min(Number(part[2]), size - 1) : size - 1;
+  if (first > last) return refuse(reply, 416, 'The file ends before that place.');
+  if (part) reply.setHeader('Content-Range', `bytes ${first}-${last}/${size}`);
+  reply.setHeader('Accept-Ranges', 'bytes');
+  reply.writeHead(part ? 206 : 200, headers(pictures.KINDS[path.extname(source).toLowerCase()], last - first + 1, 'max-age=60'));
+  pipeline(fs.createReadStream(source, {start: first, end: last}), reply, () => {}); // the page may go on to something else
+}
+
+const headers = (kind, length, keep) => ({'Content-Type': kind, 'Content-Length': length, 'Cache-Control': keep, 'Content-Security-Policy': POLICY,
+  'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer'});
+
+function answer(reply, code, body, kind, keep = 'no-store') {
+  reply.writeHead(code, headers(kind, body.length, keep));
+  reply.end(body);
+}
+
+const refuse = (reply, code, reason) => answer(reply, code, Buffer.from(reason + '\n'), 'text/plain; charset=utf-8');
+
+function serve(port) {
+  const settings = readSettings(path.join(HERE, 'settings.json'));
+  pictures.dropOldCopies(path.join(HERE, 'small'));
+  const wall = new Wall(settings, path.join(HERE, 'names.tsv'));
+  makeServer(wall, settings.pictures).listen(port, '127.0.0.1', () => {
+    console.log(`The wall is at http://127.0.0.1:${port}/`);
+    wall.keepCurrent();
+  });
+}
+
+function main() {
+  const {values, positionals} = parseArgs({allowPositionals: true, options: {port: {type: 'string', default: String(PORT)}}});
+  if (positionals.join() !== 'serve') throw new Error('Start the wall with: node wall.js serve');
+  serve(Number(values.port));
+}
+
+if (import.meta.main) {
+  try {
+    main();
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}
