@@ -9,7 +9,7 @@ import { TABLES } from './invented.js';
 
 const plain = map => Object.fromEntries(map);
 
-describe('the records of the chat tool', () => {
+describe('the records of the chat app', () => {
   let root, file, database;
 
   const add = (name, parent, source) => database.prepare('insert into orchestration_v2_projection_threads values (?, ?, ?, ?)')
@@ -31,7 +31,7 @@ describe('the records of the chat tool', () => {
   });
   afterEach(() => { database.close(); fs.rmSync(root, {recursive: true}); });
 
-  test('a session and a helper are found by their own ids', () => {
+  test('we find a session and a helper by their own ids', () => {
     database.prepare('insert into orchestration_v2_projection_provider_threads values (?, ?, ?)')
       .run('thread:painter', '2', JSON.stringify({nativeThreadRef: {nativeId: 'session1'}}));
     database.exec("insert into orchestration_v2_projection_subagents values ('node:provider:someAgent:native-item:task%3Aa0000001', 'thread:reviewer', 'completed')");
@@ -40,21 +40,21 @@ describe('the records of the chat tool', () => {
     assert.deepEqual([found.get('thread:painter').title, found.get('thread:painter').parent], ['The painter', 'thread:director']);
   });
 
-  test('the manager and each thread it launched have a row and helpers stand under their parent', () => {
+  test('the manager and each thread it launched have their own row, and helpers go under their parent', () => {
     const {found} = threads.readThreads(file);
     assert.deepEqual(plain(threads.placed(found, found.keys())), {
       'thread:manager': null, 'thread:director': null, "thread:manager's reader": 'thread:manager',
       'thread:painter': 'thread:director', 'thread:reviewer': 'thread:painter'});
   });
 
-  test('a helper whose parent has no card stands under the next one up', () => {
+  test('a helper whose parent has no card goes under the next one up', () => {
     const {found} = threads.readThreads(file);
     assert.deepEqual(plain(threads.placed(found, ['thread:director', 'thread:reviewer'])),
       {'thread:director': null, 'thread:reviewer': 'thread:director'});
     assert.deepEqual(plain(threads.placed(found, ['thread:reviewer'])), {'thread:reviewer': null});
   });
 
-  test('the state is the one of the last turn', () => {
+  test('the last turn gives the state', () => {
     runOf('painter', 1, 'completed');
     runOf('painter', 2, 'running');
     runOf('director', 1, 'running');
@@ -65,7 +65,7 @@ describe('the records of the chat tool', () => {
       {painter: 'working', director: 'stopped', reviewer: 'working', manager: 'idle', "manager's reader": 'idle'});
   });
 
-  test('an agent with a working helper waits and the others keep their state', () => {
+  test('an agent waits while its helper works, and the others keep their state', () => {
     const {found} = threads.readThreads(file);
     const states = new Map([...found.keys()].map(id => [id, id === 'thread:reviewer' ? 'working' : 'done']));
     assert.deepEqual(plain(threads.withWaiting(threads.parentOf(found), states)), {
@@ -74,7 +74,7 @@ describe('the records of the chat tool', () => {
   });
 });
 
-test('the link keeps the marks of the id', () => {
+test('the link keeps the marks that are in the id', () => {
   assert.equal(threads.link('env', 'thread:delegated-task:command%3Amcp'), 't3code://threads/env/thread%3Adelegated-task%3Acommand%253Amcp');
   assert.equal(threads.link('env', "one's (a)*!"), 't3code://threads/env/one%27s%20%28a%29%2A%21');
 });

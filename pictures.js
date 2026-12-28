@@ -1,4 +1,4 @@
-// Which files the page may show, and their small copies.
+// Decides which files the page can show, and makes their small copies.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -13,7 +13,7 @@ const SMALL_KEPT_MS = 3 * 24 * 3600 * 1000;
 const STILL_WITHIN_MS = 60000;
 const AT_ONCE = 3; // the agents need the processors more than the wall does
 
-// The file is not one the page may show.
+// We throw this when the page can't show the file.
 export class Refused extends Error {}
 
 const kindOf = file => path.extname(file).toLowerCase();
@@ -27,17 +27,17 @@ function realPath(file) {
   }
 }
 
-// The real file behind a path, refused unless it is a picture or a film inside the roots.
+// Gives the real file behind a path. We refuse it unless it's a picture or a film inside the roots.
 export function servable(file, roots) {
-  if (!file.startsWith('/') || file.includes('\0')) throw new Refused('The path must be a full one.');
+  if (!file.startsWith('/') || file.includes('\0')) throw new Refused('We need the full path of the file.');
   const real = realPath(file);
-  if (!Object.hasOwn(KINDS, kindOf(real)) || isSecretPath(file) || isSecretPath(real)) throw new Refused('Only pictures and films are shown.');
-  if (!roots.some(root => real.startsWith(root.replace(/\/*$/, '/')))) throw new Refused('The file is outside the folders of the work.');
-  if (!fs.statSync(real, {throwIfNoEntry: false})?.isFile()) throw new Refused('There is no such file.');
+  if (!Object.hasOwn(KINDS, kindOf(real)) || isSecretPath(file) || isSecretPath(real)) throw new Refused('We only show pictures and films.');
+  if (!roots.some(root => real.startsWith(root.replace(/\/*$/, '/')))) throw new Refused('This file is outside the folders of the work.');
+  if (!fs.statSync(real, {throwIfNoEntry: false})?.isFile()) throw new Refused("We can't find this file.");
   return real;
 }
 
-// A lookup that takes the places where a picture may lie and gives the first that can be shown.
+// Makes a lookup that takes the places where a picture could be and gives the first one we can show.
 export function findIn(roots) {
   const realRoots = roots.map(realPath);
   return candidates => {
@@ -55,7 +55,7 @@ export function findIn(roots) {
 
 export const realRoots = roots => roots.map(realPath);
 
-// What the first bytes say the file is. A drawing under a picture's name could lead to a file outside the folders.
+// Says what the file is from its first bytes. A drawing with a picture's name could lead to a file outside the folders.
 function kindInside(source) {
   const start = Buffer.alloc(12), handle = fs.openSync(source);
   try {
@@ -67,7 +67,7 @@ function kindInside(source) {
   return Object.entries(FIRST_BYTES).find(([mark]) => start.toString('hex').startsWith(mark))?.[1] ?? '';
 }
 
-// The picture goes in by standard input because ImageMagick reads brackets and percent signs in a file name as instructions.
+// We send the picture in by standard input because ImageMagick reads brackets and percent signs in a file name as instructions.
 export async function pictureStill(source) {
   const kind = kindInside(source);
   if (!kind) return Buffer.alloc(0);
@@ -80,11 +80,11 @@ export async function pictureStill(source) {
   }
 }
 
-// Read as an mp4 and nothing else, since a playlist under that name could lead to a film outside the folders.
+// We read the file as an mp4 only, because a playlist with that name could lead to a film outside the folders.
 export const filmStill = source => outputOf('ffmpeg', ['-v', 'error', '-threads', '1', '-f', 'mp4', '-i', `file:${source}`, '-frames:v', '1',
   '-vf', `scale='min(${SMALL_WIDTH},iw)':-2`, '-f', 'mjpeg', '-'], 'ignore');
 
-// What the program printed, or nothing when it failed.
+// Gives what the program printed, or nothing when it failed.
 function outputOf(program, given, input) {
   return new Promise(resolve => {
     const printed = [], run = spawn(program, given, {stdio: [input, 'pipe', 'ignore'], timeout: STILL_WITHIN_MS});
@@ -107,14 +107,14 @@ async function inLine(work) {
   }
 }
 
-// A small still copy, made once per version of the picture or the film.
+// Makes a small still copy, once for each version of the picture or the film.
 let drafts = 0;
 export async function smallCopy(source, folder) {
   const key = createHash('sha1').update(`${source}:${fs.statSync(source, {bigint: true}).mtimeNs}`).digest('hex');
   const copy = path.join(folder, `${key}.jpg`);
   if (fs.existsSync(copy)) return copy;
   const still = await inLine(() => (kindOf(source) === FILM ? filmStill(source) : pictureStill(source)));
-  if (!still.length) throw new Refused("The picture can't be read yet.");
+  if (!still.length) throw new Refused("We can't read this picture yet.");
   fs.mkdirSync(folder, {recursive: true});
   const draft = path.join(folder, `.${key}.${drafts += 1}`);
   fs.writeFileSync(draft, still);

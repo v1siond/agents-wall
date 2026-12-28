@@ -1,4 +1,4 @@
-// The invented agents of the tests: their tables, their session files and a whole invented place to look at.
+// We made up these agents for the tests, with their tables, their session files and a whole place to look at.
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -46,7 +46,7 @@ export class Place {
   file(name) { return path.join(this.sessions, `${name}.jsonl`); }
 }
 
-// Eleven agents with every kind of line, all at fixed times, so two servers that work alike give the same answer.
+// Eleven agents with every kind of line, all at fixed times, so two servers that work the same way give the same answer.
 export function inventedWall(root) {
   const place = new Place(root), start = Date.UTC(2026, 0, 2, 10) / 1000, stamp = second => new Date((start + second) * 1000).toISOString();
   const words = (text, second, model = 'maker-model-5-6') =>
@@ -88,7 +88,7 @@ export function inventedWall(root) {
   return place;
 }
 
-// The answer without what depends on the hour, on the order of a folder or on the length of its name.
+// Gives the answer without anything that depends on the hour, on the order of a folder or on the length of its name.
 export function comparable({trouble, unread, every, agents, cards}) {
   const plainAgents = agents.sort((a, b) => (a.id < b.id ? -1 : 1));
   const plainCards = Object.fromEntries(Object.entries(cards).sort(([a], [b]) => (a < b ? -1 : 1))
