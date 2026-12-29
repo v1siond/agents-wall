@@ -690,14 +690,14 @@ describe('the server', () => {
 
   test('a file that never shows stays closed, listed or not', async t => {
     const {place, get, far, near, name, write, status} = await withLinks(t);
-    const files = ['.env', '.envrc', 'prod.env', 'secrets/plan.md', 'token.md', 'api-key.txt', 'garden.pem', 'owner-words.md', 'Owner-Words-2.html', 'decided.md', 'approved.md', 'post/Decided.md', 'post/owner-words-bed.png', 'post/secrets/bed.png'];
-    [...files, 'post/index.html', 'post/undecided.md', 'secrets/post/index.html', 'secrets/post/look.css'].forEach(file => { write(near(file)); write(path.join(far, file)); });
+    const files = ['.env', '.envrc', 'prod.env', 'secrets/plan.md', 'token.md', 'api-key.txt', 'garden.pem', 'prod.env.local', 'my.envrc', 'env/plan.md', 'clientSecret.json', 'authToken.txt', 'secrets2/plan.md', 'server.key.bak', 'site.pem.bak', 'garden.gpg', 'service-account-key.json', 'deploy_key.txt', 'id_dsa', '.npmrc', 'post/grow.token.js', 'owner-words.md', 'Owner-Words-2.html', 'decided.md', 'approved.md', 'post/Decided.md', 'post/owner-words-bed.png', 'post/secrets/bed.png'];
+    [...files, 'post/index.html', 'post/undecided.md', 'post/key pose.md', 'post/environment.md', 'secrets/post/index.html', 'secrets/post/look.css'].forEach(file => { write(near(file)); write(path.join(far, file)); });
     fs.symlinkSync(near('decided.md'), near('post/fine.md'));
     fs.symlinkSync(near('post/undecided.md'), near('post/token.md'));
-    name(near('post/token.md'), ...[...files, 'post/index.html', 'post/undecided.md', 'post/fine.md', 'secrets/post/index.html'].flatMap(file => [near(file), path.join(far, file)]));
+    name(near('post/token.md'), ...[...files, 'post/index.html', 'post/undecided.md', 'post/key pose.md', 'post/environment.md', 'post/fine.md', 'secrets/post/index.html'].flatMap(file => [near(file), path.join(far, file)]));
     for (const start of ['/roadmap', far]) {
       for (const file of [...files, 'secrets/post/index.html', 'secrets/post/look.css']) assert.equal(await status(`${start}/${file}`), 404, `${start} ${file}`);
-      assert.equal(await status(`${start}/post/undecided.md`), 200);
+      for (const open of ['undecided.md', 'key%20pose.md', 'environment.md']) assert.equal(await status(`${start}/post/${open}`), 200, open);
     }
     assert.deepEqual([await status('/roadmap/post/fine.md'), await status('/roadmap/post/token.md')], [404, 404]);
     write(path.join(place.art, 'owner-words.png'));

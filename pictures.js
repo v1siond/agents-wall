@@ -18,7 +18,13 @@ export class Refused extends Error {}
 
 // The owner's own words and approvals never show, whichever way a file of that name is asked for.
 const isOwners = file => /^(?:owner-words.*|(?:decided|approved)\.md)$/is.test(path.basename(file));
-const isHidden = file => isSecretPath(file) || isOwners(file);
+// A file of any kind can open here, so we also close a name that only holds a secret word, such as clientSecret.json or prod.env.local. "key" alone
+// means a key pose, so it needs a word beside it that makes it a real one.
+const HOLDS_SECRET = new RegExp([/(?:^|[^a-z0-9])env(?:rc)?(?:[^a-z0-9]|$)/, /secret|token|credential/, /\.(?:key|pem|p12|pfx|jks|keystore|ppk|gpg)(?:\.|$)/,
+  /(?:account|signing|encryption|deploy|master|server|client|licen[cs]e|recovery|private|access|api|ssh)[^a-z0-9]?keys?(?![a-z])/,
+  /^id_dsa/, /^\.(?:npmrc|netrc|pgpass|htpasswd)$/].map(one => one.source).join('|'));
+const holdsSecret = file => file.toLowerCase().split('/').some(name => HOLDS_SECRET.test(name));
+const isHidden = file => isSecretPath(file) || holdsSecret(file) || isOwners(file);
 
 const kindOf = file => path.extname(file).toLowerCase();
 

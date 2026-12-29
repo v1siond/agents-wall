@@ -47,7 +47,7 @@ pull request: none
 
 `linked_files` is a list of more files that the roadmaps link to. It's a JSON list of full paths, and whoever makes the roadmaps writes it. A file on the list opens whatever its kind. When it's a page, the pictures, films, styles, scripts and fonts in its folder open too, and those in the folders under it. The wall reads the list at every request, so a new link works at once. A file has the same address as on the roadmap, and one outside the folder of the roadmaps has its full path as its address.
 
-Some files never open, listed or not. Those are the ones with a secret name, such as `.env`, `secrets`, `token` or a key file, and the owner's own words: `decided.md`, `approved.md` and every name that begins with `owner-words`. The wall only looks at the names. It doesn't hide lines inside a listed file, so keep passwords out of them.
+Some files never open, listed or not. Those are the ones with a secret word in their name or in a folder of their path, such as `.env`, `clientSecret.json`, `token` or a key file, and the owner's own words: `decided.md`, `approved.md` and every name that begins with `owner-words`. The wall only looks at the names. It doesn't hide lines inside a listed file, so keep passwords out of them.
 
 If you want to give an agent a name of your own, write its thread id, a tab and the name on one line of `names.tsv`. Git leaves that file out too.
 
