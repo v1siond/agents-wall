@@ -463,6 +463,13 @@ describe('the server', () => {
     assert.deepEqual(visited, ['/roadmap/all/index.html', '/roadmap/garden/plans/index.html', '/roadmap/garden/plans/the%20beds/index.html', '/roadmap/all/index.html']);
   });
 
+  test("the first page opens when its folder has signs in its name that an address can't hold", async t => {
+    const {place, made, get, page} = await withRoadmap(t);
+    page('every café #1/index.html', 'open');
+    made.roadmaps = ['every café #1', 'all'].map(name => path.join(place.pages, name));
+    assert.equal((await get((await get('/roadmap')).headers.location)).body, 'open');
+  });
+
   test('a page is given as it is now, and nothing in it is changed', async t => {
     const {place, get, page} = await withRoadmap(t), text = '<script>const a = "é";</script>\npassword: hunter2x\n';
     page('all/index.html', text);
@@ -494,8 +501,10 @@ describe('the server', () => {
     fs.writeFileSync(path.join(closed, 'index.html'), 'outside');
     fs.symlinkSync(outside, path.join(place.pages, 'all', 'link.html'));
     fs.symlinkSync(closed, path.join(place.pages, 'all', 'folder'));
+    fs.symlinkSync(path.join(place.root, 'gone.html'), path.join(place.pages, 'all', 'link to nothing.html'));
+    fs.symlinkSync(path.join(place.pages, 'all', 'circle.html'), path.join(place.pages, 'all', 'circle.html'));
     ['garden/index.html', 'all/notes.txt', 'all/token.html'].forEach(name => page(name, 'outside'));
-    for (const name of ['../outside.html', '%2e%2e/outside.html', '..%2foutside.html', encodeURIComponent(outside), 'garden/index.html', 'all/link.html', 'all/folder/index.html', 'all/notes.txt',
+    for (const name of ['../outside.html', '%2e%2e/outside.html', '..%2foutside.html', encodeURIComponent(outside), 'garden/index.html', 'all/link.html', 'all/link%20to%20nothing.html', 'all/circle.html', 'all/folder/index.html', 'all/notes.txt',
       'all/token.html', 'all', 'all/', '', 'garden/plans/%2e%2e/index.html', 'garden/plans/the%20beds/%2e%2e/index.html', 'all/gone.html', '%E0%A4%A']) {
       const {status, body} = await get(`/roadmap/${name}`);
       assert.equal(status, 404, name);
