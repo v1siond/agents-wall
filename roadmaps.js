@@ -11,20 +11,15 @@ const PAGE_KINDS = {'.html': 'page'};
 // them, so a name that comes from the browser is never used as a path. Then we check where the file really is, links included.
 export function pageOf(folders, name) {
   const above = sharedFolder(folders), page = folders.flatMap(pagesIn).find(file => path.relative(above, file) === name);
-  if (!page) return '';
-  try {
-    return pictures.servable(page, pictures.realRoots(folders), PAGE_KINDS);
-  } catch (error) {
-    if (error instanceof pictures.Refused || error.code) return '';
-    throw error;
-  }
+  return page ? pictures.allowed(page, pictures.realRoots(folders), PAGE_KINDS) : '';
 }
 
-// Gives the name of the page that opens first, or nothing when it isn't there.
+// Gives the name of the page that opens first, or nothing when it isn't there. Its place comes from the settings, so we don't need to
+// list the folders for it. The wall asks this at every look.
 export function firstPage(folders) {
   if (!folders.length) return '';
-  const name = path.relative(sharedFolder(folders), path.join(folders[0], FIRST));
-  return pageOf(folders, name) && name;
+  const page = path.join(folders[0], FIRST);
+  return pictures.allowed(page, pictures.realRoots(folders), PAGE_KINDS) && path.relative(sharedFolder(folders), page);
 }
 
 function sharedFolder(folders) {
@@ -33,10 +28,13 @@ function sharedFolder(folders) {
   return first.slice(0, end < 0 ? first.length : end).join(path.sep) || path.sep;
 }
 
+// We go through the folders one by one. A folder that is a link could lead round in a circle, so we don't go into it. A folder we can't
+// read is empty for us, and the pages beside it stay.
 function pagesIn(folder) {
   try {
-    return fs.readdirSync(folder, {recursive: true}).map(name => path.join(folder, name));
+    return fs.readdirSync(folder, {withFileTypes: true})
+      .flatMap(entry => (entry.isDirectory() ? pagesIn(path.join(folder, entry.name)) : [path.join(folder, entry.name)]));
   } catch {
-    return []; // the folder isn't there yet
+    return []; // it isn't there yet, or it's closed
   }
 }

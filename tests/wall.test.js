@@ -381,16 +381,16 @@ describe('the server', () => {
   async function serve(t, answer = '') {
     const {place, made, look} = begin(t), handed = [], shown = [];
     const server = wall.makeServer(made, [place.art], async link => { handed.push(link); return answer; }, async page => { shown.push(page); return answer; });
-    await new Promise(ready => server.listen(0, '127.0.0.1', ready));
+    await new Promise(ready => wall.listen(server, 0, ready));
     t.after(() => { server.closeAllConnections(); server.close(); });
-    const {port} = server.address();
+    const {port, address} = server.address();
     fs.writeFileSync(path.join(place.art, 'film.mp4'), '0123456789');
     const send = (method, address, headers = {}) => new Promise((resolve, reject) => {
       http.request({host: '127.0.0.1', port, method, path: address, headers, agent: false}, async reply => {
         resolve({status: reply.statusCode, body: Buffer.concat(await reply.toArray()).toString(), headers: reply.headers});
       }).on('error', reject).end();
     });
-    return {place, made, look, handed, shown, port, get: (address, headers) => send('GET', address, headers),
+    return {place, made, look, handed, shown, port, address, get: (address, headers) => send('GET', address, headers),
       post: (address, origin = `http://127.0.0.1:${port}`) => send('POST', address, {Origin: origin})};
   }
 
@@ -555,6 +555,31 @@ describe('the server', () => {
       assert.equal(status, 404, name);
       assert.ok(!body.includes('outside'), name);
     }
+  });
+
+  test('we never walk into a folder that is a link, because it could lead round in a circle', async t => {
+    const {place, get} = await withRoadmap(t), all = path.join(place.pages, 'all');
+    fs.symlinkSync(all, path.join(all, 'round'));
+    assert.equal((await get('/roadmap/all/index.html')).status, 200);
+    assert.equal((await get('/roadmap/all/round/index.html')).status, 404);
+  });
+
+  test("a folder we can't read leaves the pages beside it where they are", async t => {
+    const {place, get} = await withRoadmap(t), closed = path.join(place.pages, 'garden', 'plans', 'closed');
+    fs.mkdirSync(closed, {mode: 0});
+    const {status} = await get('/roadmap/garden/plans/index.html');
+    fs.chmodSync(closed, 0o755); // before we check, so the folder of the test can always be removed
+    assert.equal(status, 200);
+  });
+
+  test('the wall looks for its first page without going through the folders', async t => {
+    const {made} = await withRoadmap(t), listing = t.mock.method(fs, 'readdirSync');
+    assert.equal(made.snapshot(0, made.started).roadmap, true);
+    assert.equal(listing.mock.callCount(), 0);
+  });
+
+  test('the wall only listens on this machine', async t => {
+    assert.equal((await serve(t)).address, '127.0.0.1');
   });
 
   test('a page that became a link to a file outside is refused at once', async t => {
