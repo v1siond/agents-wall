@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 export const TABLES = `
-  create table projection_projects (project_id text, title text, workspace_root text, deleted_at text);
+  create table projection_projects (project_id text, title text, workspace_root text, deleted_at text, created_at text);
   create table orchestration_v2_projection_threads (thread_id text, project_id text, title text, created_at text, payload_json text);
   create table orchestration_v2_projection_provider_threads (thread_id text, updated_at text, payload_json text);
   create table orchestration_v2_projection_subagents (subagent_id text, child_thread_id text, status text);
@@ -24,8 +24,9 @@ export class Place {
     this.project('garden');
   }
 
-  project(name) {
-    this.database.prepare('insert into projection_projects values (?, ?, ?, null)').run(`p:${name}`, name, `/work.d/${name}`);
+  // Two projects can have the same title, so `name` is what tells them apart here.
+  project(name, title = name, created = '2026-01-02') {
+    this.database.prepare('insert into projection_projects values (?, ?, ?, null, ?)').run(`p:${name}`, title, `/work.d/${name}`, created);
   }
 
   agent(name, {parent = null, status = 'completed', text = 'hello', project = 'garden', folder} = {}) {

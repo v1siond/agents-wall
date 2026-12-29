@@ -6,7 +6,8 @@ const HELPER_MARK = 'native-item:task%3A';
 const STATES = {completed: 'done', cancelled: 'stopped', interrupted: 'stopped', rolled_back: 'stopped', failed: 'failed',
   queued: 'working', preparing: 'working', starting: 'working', running: 'working', waiting: 'working'};
 
-const PROJECTS = 'select project_id as id, title, workspace_root as root from projection_projects where deleted_at is null';
+const PROJECTS = `select project_id as id, title, workspace_root as root from projection_projects where deleted_at is null
+  order by created_at, project_id`;
 const THREADS = `select thread_id as id, project_id as project, title, json_extract(payload_json, '$.lineage.parentThreadId') as parent,
   json_extract(payload_json, '$.creationSource') as source, created_at as started from orchestration_v2_projection_threads`;
 const SESSIONS = `select json_extract(payload_json, '$.nativeThreadRef.nativeId') as session, thread_id as thread
@@ -21,7 +22,7 @@ export function readThreads(database) {
   const reader = new DatabaseSync(database, {readOnly: true, timeout: 5000});
   try {
     const rows = query => reader.prepare(query).all();
-    const projects = rows(PROJECTS).map(({id, title, root}) => ({id, title: hideSecrets(title), folder: folderOf(root)}));
+    const projects = ownNames(rows(PROJECTS).map(({id, title, root}) => ({id, title: hideSecrets(title), folder: folderOf(root)})));
     const titles = new Map(projects.map(({id, title}) => [id, title])), folders = new Map(projects.map(({folder, title}) => [folder, title]));
     const found = new Map(rows(THREADS).map(({id, project, ...thread}) => [id, {...thread, project: titles.get(project) ?? '', state: 'idle'}]));
     const bySession = new Map(rows(SESSIONS).filter(row => row.session).map(row => [row.session, row.thread]));
@@ -38,6 +39,17 @@ export function readThreads(database) {
 
 // The session files of a project lie in a folder named after its path, with a dash for every other mark.
 const folderOf = root => root.replace(/[^A-Za-z0-9]/g, '-');
+
+// The page and the address know a project by its name, so when several have the same one, each after the first gets a number.
+function ownNames(projects) {
+  const taken = new Set(projects.map(({title}) => title)), used = new Set();
+  return projects.map(project => {
+    let {title} = project;
+    for (let count = 2; used.has(title) || (title !== project.title && taken.has(title)); count += 1) title = `${project.title} (${count})`;
+    used.add(title);
+    return {...project, title};
+  });
+}
 
 function setState(found, id, status) {
   if (found.has(id)) found.get(id).state = STATES[status] ?? 'idle';
