@@ -286,6 +286,40 @@ describe('the model of a card', () => {
     const {cards} = await look();
     assert.deepEqual([cards['t:digger'].model, cards['t:sower'].model], ['Spade 5.6', '']);
   });
+
+  test('the model changes on the card when a new answer comes from another one', async t => {
+    const {place, look} = begin(t), timestamp = new Date().toISOString();
+    place.agent('digger', {status: 'running', model: 'maker-spade-5-5'});
+    assert.equal((await look()).cards['t:digger'].model, 'Spade 5.5');
+    const [file] = fs.globSync(path.join(place.root, '**', 'digger.jsonl'));
+    fs.appendFileSync(file, JSON.stringify({type: 'assistant', timestamp, message: {model: 'maker-seed-5-6', content: [{type: 'text', text: 'two'}]}}) + '\n');
+    assert.equal((await look()).cards['t:digger'].model, 'Seed 5.6');
+  });
+
+  test('a model that looks like a key is hidden on the card', async t => {
+    const {place, look} = begin(t);
+    const models = {digger: 'password: hunter2x', sower: '/work/.env', baker: 'provider/token=hunter2x/maker-spade-5-6', miller: '['.repeat(30000)};
+    Object.entries(models).forEach(([name, model]) => place.agent(name, {status: 'running', model}));
+    const {cards} = await look();
+    Object.keys(models).forEach(name => assert.equal(cards[`t:${name}`].model, HIDDEN, name));
+  });
+
+  test('a model that comes through a provider has the same name', async t => {
+    const {place, look} = begin(t);
+    const models = {digger: 'us.maker.spade-5-6-v1:0', sower: 'provider/maker/spade-5.6', baker: 'arn:garden:123456789012:profile/us.maker.spade-5-6-20260102-v1:0'};
+    Object.entries(models).forEach(([name, model]) => place.agent(name, {status: 'running', model}));
+    const {cards} = await look();
+    Object.keys(models).forEach(name => assert.equal(cards[`t:${name}`].model, 'Spade 5.6', name));
+  });
+
+  test("a line with a time that can't be a time doesn't empty the card", async t => {
+    const {place, look} = begin(t), now = Date.now() / 1000;
+    place.agent('digger', {status: 'running'});
+    place.write('digger', [{type: 'assistant', timestamp: new Date().toISOString(), message: {model: 'maker-spade-5-6', content: [{type: 'text', text: 'one'}]}},
+      {type: 'user', timestamp: '2026-13-45T99:00:00Z', message: {content: 'x'}}], now);
+    const {model, entries} = (await look()).cards['t:digger'];
+    assert.deepEqual([model, entries.length], ['Spade 5.6', 1]);
+  });
 });
 
 describe('the ticket of a card', () => {
