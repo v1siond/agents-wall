@@ -20,11 +20,12 @@ export function pageOf(folders, name) {
   }
 }
 
-// Gives the name of the page that opens first, or nothing when it isn't there.
-export function firstPage(folders) {
+// Gives the name of the page that opens first, or nothing when there's none. That's the project's own page when it has one that we
+// may serve, and the central page when it doesn't.
+export function firstPage(folders, own = '') {
   if (!folders.length) return '';
-  const name = path.relative(sharedFolder(folders), path.join(folders[0], FIRST));
-  return pageOf(folders, name) && name;
+  const names = [own, path.join(folders[0], FIRST)].map(page => path.relative(sharedFolder(folders), page));
+  return names.find(name => pageOf(folders, name)) ?? '';
 }
 
 function sharedFolder(folders) {

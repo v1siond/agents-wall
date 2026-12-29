@@ -35,9 +35,10 @@ const seconds = () => Date.now() / 1000;
 export function readSettings(file) {
   try {
     const given = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const {tickets: ticketFolders = [], pages = [], roadmaps: roadmapFolders = []} = given; // a wall with no tickets doesn't need to name them
+    const {tickets: ticketFolders = [], pages = [], roadmaps: roadmapFolders = [], project_roadmaps: ownRoadmaps = {}} = given; // a wall with no tickets doesn't need to name them
     return {sessions: folder(given.sessions), chatTool: folder(given.chat_tool), pictures: foldersOf(given.pictures, 'pictures'),
-      tickets: foldersOf(ticketFolders, 'tickets'), pages: foldersOf(pages, 'pages'), roadmaps: foldersOf(roadmapFolders, 'roadmaps')};
+      tickets: foldersOf(ticketFolders, 'tickets'), pages: foldersOf(pages, 'pages'), roadmaps: foldersOf(roadmapFolders, 'roadmaps'),
+      projectRoadmaps: pagesOf(ownRoadmaps, 'project_roadmaps')};
   } catch (error) {
     throw new Error(`We can't read the folders from ${file} (${error.message}). The README shows what to write in it.`);
   }
@@ -48,6 +49,11 @@ function foldersOf(given, name) {
   return given.map(folder);
 }
 
+function pagesOf(given, name) {
+  if (Object.prototype.toString.call(given) !== '[object Object]') throw new TypeError(`${name} must give each project its page`);
+  return Object.fromEntries(Object.entries(given).map(([project, page]) => [project, folder(page)]));
+}
+
 function folder(name) {
   if (typeof name !== 'string') throw new TypeError('every folder must be written as text');
   return name.replace(/^~(?=\/|$)/, os.homedir()).replace(/\$(?:\{(\w+)\}|(\w+))/g, (whole, a, b) => process.env[a ?? b] ?? whole);
@@ -56,7 +62,8 @@ function folder(name) {
 // Holds what we know about every agent. One loop keeps it up to date, so the page gets its answer without waiting for us to read a file.
 export class Wall {
   constructor(settings, names) {
-    Object.assign(this, {sessionFiles: settings.sessions, chatTool: settings.chatTool, tickets: settings.tickets, pages: settings.pages, roadmaps: settings.roadmaps, names});
+    Object.assign(this, {sessionFiles: settings.sessions, chatTool: settings.chatTool, tickets: settings.tickets, pages: settings.pages, roadmaps: settings.roadmaps,
+      projectRoadmaps: settings.projectRoadmaps ?? {}, names});
     this.find = pictures.findIn(settings.pictures);
     this.started = Math.floor(seconds());
     this.environment = fs.readFileSync(path.join(this.chatTool, 'environment-id'), 'utf8').trim();
@@ -197,6 +204,11 @@ export class Wall {
     if (isNew) this.wake();
   }
 
+  // The project comes from the browser, so we only look it up among the names in the settings.
+  roadmapOf(project) {
+    return roadmaps.firstPage(this.roadmaps, Object.hasOwn(this.projectRoadmaps, project) ? this.projectRoadmaps[project] : '');
+  }
+
   // Gives every project with its count, then a short entry for every agent of one project and the content of its cards that changed
   // since the page last asked.
   snapshot(since, started, asked = '') {
@@ -206,7 +218,7 @@ export class Wall {
       ({id, name, parent, row, state, ticket: shortTicket(ticket), opens: Boolean(link), active: Math.floor(active), started: thread ? thread.started : ''}));
     const cards = Object.fromEntries([...this.cards].filter(([id, card]) => card.changed > from && this.agents.get(id)?.project === project));
     return {now: Math.floor(seconds()), started: this.started, changed: this.changed, unread: this.unread, trouble: this.trouble,
-      every: PAGE_EVERY_SECONDS, project, roadmap: Boolean(roadmaps.firstPage(this.roadmaps)), projects: projectsOf(all), agents, cards};
+      every: PAGE_EVERY_SECONDS, project, roadmap: Boolean(this.roadmapOf(project)), projects: projectsOf(all), agents, cards};
   }
 }
 
@@ -302,7 +314,7 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
       answer(reply, 200, fs.readFileSync(copy), 'image/jpeg', 'max-age=86400');
     },
     '/roadmap': (asked, reply) => {
-      const first = roadmaps.firstPage(wall.roadmaps);
+      const first = wall.roadmapOf(asked.get('project') ?? '');
       if (!first) return refuse(reply, 404, "There's no roadmap page yet.");
       reply.writeHead(302, {...headers('text/plain; charset=utf-8', 0, 'no-store'), Location: ROADMAP + first.split('/').map(encodeURIComponent).join('/')});
       reply.end();

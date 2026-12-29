@@ -361,17 +361,19 @@ describe('the settings', () => {
     process.env.WALL_ART = '/art';
     t.after(() => { delete process.env.WALL_ART; });
     assert.deepEqual(read(t, '{"sessions": "~/sessions", "chat_tool": "$HOME/tool", "pictures": ["$WALL_ART/a", "/b"]}'),
-      {sessions: `${os.homedir()}/sessions`, chatTool: `${os.homedir()}/tool`, pictures: ['/art/a', '/b'], tickets: [], pages: [], roadmaps: []});
+      {sessions: `${os.homedir()}/sessions`, chatTool: `${os.homedir()}/tool`, pictures: ['/art/a', '/b'], tickets: [], pages: [], roadmaps: [], projectRoadmaps: {}});
     const {tickets, pages} = read(t, '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "tickets": ["$WALL_ART/tickets"], "pages": ["~/pages"]}');
     assert.deepEqual([tickets, pages], [['/art/tickets'], [`${os.homedir()}/pages`]]);
     assert.deepEqual(read(t, '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": ["$WALL_ART/roadmap"]}').roadmaps, ['/art/roadmap']);
+    assert.deepEqual(read(t, '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "project_roadmaps": {"garden": "$WALL_ART/garden/index.html"}}').projectRoadmaps, {garden: '/art/garden/index.html'});
   });
 
   test("we say it in words when the file is missing or a folder isn't in it", t => {
     for (const text of [null, '{', '[]', '{"sessions": "/a", "chat_tool": "/b"}', '{"sessions": 1, "chat_tool": "/b", "pictures": []}',
       '{"sessions": "/a", "chat_tool": "/b", "pictures": "/c"}',
       '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "tickets": "/c"}', '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "pages": [1]}',
-      '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": "/c"}', '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": [1]}']) {
+      '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": "/c"}', '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": [1]}',
+      ...['["/c"]', '"/c"', 'null', '{"garden": 1}'].map(given => `{"sessions": "/a", "chat_tool": "/b", "pictures": [], "project_roadmaps": ${given}}`)]) {
       assert.throws(() => read(t, text), /settings\.json/, String(text));
     }
   });
@@ -513,6 +515,43 @@ describe('the server', () => {
       assert.equal(location, address);
       assert.equal((await get(location)).status, 200);
     }
+  });
+
+  test('the roadmap of a project opens first when it has one, and the central page opens for every other project', async t => {
+    const {place, made, get} = await withRoadmap(t), leads = async project => (await get(`/roadmap${project}`)).headers.location;
+    made.projectRoadmaps = {garden: path.join(place.pages, 'garden/plans/index.html'), 'the bakery & co': path.join(place.pages, 'garden/plans/the beds/index.html'),
+      mill: path.join(place.pages, 'garden/plans/not-there-yet.html')};
+    assert.equal(await leads('?project=garden'), '/roadmap/garden/plans/index.html');
+    assert.equal(await leads('?project=the%20bakery%20%26%20co'), '/roadmap/garden/plans/the%20beds/index.html');
+    for (const project of ['', '?project=', '?project=mill', '?project=farm', '?project=constructor', '?project=__proto__']) assert.equal(await leads(project), '/roadmap/all/index.html', project);
+  });
+
+  test("a project's roadmap passes the same check as every other page", async t => {
+    const {place, made, get, page} = await withRoadmap(t), outside = path.join(place.root, 'outside.html'), link = path.join(place.pages, 'garden/plans/link.html');
+    fs.writeFileSync(outside, 'outside');
+    fs.symlinkSync(outside, link);
+    page('garden/index.html', 'in a folder that is not listed');
+    page('garden/plans/token.html', 'a secret name');
+    for (const own of [outside, link, path.join(place.pages, 'garden/index.html'), path.join(place.pages, 'garden/plans/token.html'), path.join(place.pages, 'garden/plans')]) {
+      made.projectRoadmaps = {garden: own};
+      assert.equal((await get('/roadmap?project=garden')).headers.location, '/roadmap/all/index.html', own);
+    }
+    const own = path.join(place.pages, 'garden/plans/index.html');
+    assert.equal((await get(`/roadmap?project=${encodeURIComponent(own)}`)).headers.location, '/roadmap/all/index.html');
+    made.projectRoadmaps = {garden: own};
+    assert.equal((await get('/roadmap?project=garden')).headers.location, '/roadmap/garden/plans/index.html');
+  });
+
+  test('the page knows about a roadmap of its project when there is no central page', async t => {
+    const {place, made, get} = await withRoadmap(t), has = project => made.snapshot(0, made.started, project).roadmap;
+    place.project('bakery');
+    place.agent('digger', {status: 'running'});
+    place.agent('baker', {status: 'running', project: 'bakery'});
+    await made.lookSafely();
+    fs.rmSync(path.join(place.pages, 'all'), {recursive: true});
+    made.projectRoadmaps = {garden: path.join(place.pages, 'garden/plans/index.html')};
+    assert.deepEqual([has('garden'), has('bakery')], [true, false]);
+    assert.deepEqual([(await get('/roadmap?project=garden')).status, (await get('/roadmap?project=bakery')).status], [302, 404]);
   });
 
   test('a page is given as it is now, and nothing in it is changed', async t => {
