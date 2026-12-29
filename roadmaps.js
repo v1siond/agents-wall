@@ -27,8 +27,11 @@ export const isBeside = (folders, file) => !path.relative(sharedFolder(folders),
 // The wall asks this at every look.
 export function firstPage(folders, own = '') {
   if (!folders.length) return '';
-  const roots = pictures.realRoots(folders), page = [own, path.join(folders[0], FIRST)].find(place => pictures.allowed(place, roots, PAGE_KINDS));
-  return page ? path.relative(sharedFolder(folders), page) : '';
+  const roots = pictures.realRoots(folders), page = [own, path.join(folders[0], FIRST)].map(place => pictures.allowed(place, roots, PAGE_KINDS)).find(Boolean);
+  if (!page) return '';
+  // The settings can lead to a page by a link. Its name comes from the listed folder that really has it.
+  const listed = roots.findIndex(root => !path.relative(root, page).startsWith('..'));
+  return path.relative(sharedFolder(folders), path.join(folders[listed], path.relative(roots[listed], page)));
 }
 
 function sharedFolder(folders) {

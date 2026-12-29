@@ -31,11 +31,20 @@ function realPath(file) {
   }
 }
 
+// A missing file is refused whatever its folders are, so we look only once. Trying each folder of a very long path would hold the wall.
+function placeOnDisk(file) {
+  try {
+    return fs.realpathSync(file);
+  } catch {
+    throw new Refused("We can't find this file.");
+  }
+}
+
 // Gives the real file behind a path. We refuse it unless it's inside the roots and of one of the kinds, which are pictures and films
 // when none are given. With `null` any kind will do.
 export function servable(file, roots, kinds = KINDS) {
   if (!file.startsWith('/') || file.includes('\0')) throw new Refused('We need the full path of the file.');
-  const real = realPath(file);
+  const real = placeOnDisk(file);
   if ((kinds && !Object.hasOwn(kinds, kindOf(real))) || isHidden(file) || isHidden(real)) throw new Refused('We only show pictures and films.');
   if (!roots.some(root => real.startsWith(root.replace(/\/*$/, '/')))) throw new Refused('This file is outside the folders of the work.');
   if (!fs.statSync(real, {throwIfNoEntry: false})?.isFile()) throw new Refused("We can't find this file.");

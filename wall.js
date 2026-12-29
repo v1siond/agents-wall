@@ -314,9 +314,11 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
     if (kind.startsWith('font/')) reply.setHeader('Access-Control-Allow-Origin', '*');
     giveFile(found, reply, RANGE.exec(range ?? ''), kind, 'no-store', linked.isOnlySeen(kind) ? POLICY : LINKED_POLICY);
   };
-  // A file that's outside the folder of the roadmaps has its full path as its address, because a browser cuts a longer link short.
-  const outside = (reply, range, address) => {
-    const file = wordsOf(address);
+  // A link that climbs out of the roadmaps loses its dots at the top of the site, so it asks for a full path on the disk. The check of the
+  // cards decides here too, and then the list. A file that's beside the roadmaps has a name there, so it doesn't open by its full path.
+  const byFullPath = (address, reply, range) => {
+    const file = wordsOf(address), drawing = pictures.allowed(file, roots);
+    if (drawing) return giveFile(drawing, reply, RANGE.exec(range ?? ''));
     giveLinked(roadmaps.isBeside(wall.roadmaps, file) ? '' : file, reply, range, "There's no page at this address.");
   };
 
@@ -337,10 +339,11 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
       reply.end();
     },
     [ROADMAP]: (asked, reply, range, address) => {
-      const name = wordsOf(address.slice(ROADMAP.length)), page = roadmaps.pageOf(wall.roadmaps, name);
-      if (page) return answer(reply, 200, fs.readFileSync(page), 'text/html; charset=utf-8', 'no-store', ROADMAP_POLICY);
-      const drawing = roadmaps.drawingOf(wall.roadmaps, name, roots);
+      // A film is asked for in many parts, so we look for it before we list the pages.
+      const name = wordsOf(address.slice(ROADMAP.length)), drawing = roadmaps.drawingOf(wall.roadmaps, name, roots);
       if (drawing) return giveFile(drawing, reply, RANGE.exec(range ?? ''));
+      const page = roadmaps.pageOf(wall.roadmaps, name);
+      if (page) return answer(reply, 200, fs.readFileSync(page), 'text/html; charset=utf-8', 'no-store', ROADMAP_POLICY);
       const file = roadmaps.placeOf(wall.roadmaps, name);
       giveLinked(roadmaps.isBeside(wall.roadmaps, file) ? file : '', reply, range, "The wall doesn't open this file. It only opens the roadmap's own pages, the files they link to, and the pictures and films the cards may show.");
     },
@@ -370,7 +373,7 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
     const [, address, query] = /^([^?#]*)\??([^#]*)/.exec(request.url);
     const route = address.startsWith(ROADMAP) ? ROADMAP : address;
     try {
-      if (!Object.hasOwn(routes, route)) return outside(reply, request.headers.range, routes === pages ? address : '');
+      if (!Object.hasOwn(routes, route)) return byFullPath(routes === pages ? address : '', reply, request.headers.range);
       await routes[route](new URLSearchParams(query), reply, request.headers.range, address);
     } catch (error) {
       if (reply.headersSent) return reply.destroy();
