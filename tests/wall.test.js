@@ -554,6 +554,51 @@ describe('the server', () => {
     assert.deepEqual([(await get('/roadmap?project=garden')).status, (await get('/roadmap?project=bakery')).status], [302, 404]);
   });
 
+  // The films are in the folder of the drawings, and the roadmap's folder leads there by a link.
+  async function withFilms(t) {
+    const served = await withRoadmap(t), {place} = served;
+    fs.mkdirSync(path.join(place.art, 'films'));
+    fs.symlinkSync(path.join(place.art, 'films'), path.join(place.pages, 'the films'));
+    const art = (name, text) => fs.writeFileSync(path.join(place.art, 'films', name), text);
+    art('dig.mp4', '0123456789');
+    art('bed 4.PNG', 'a drawing');
+    return {...served, art};
+  }
+
+  test("a roadmap's film and drawing open when they are in a folder the cards may show", async t => {
+    const {get} = await withFilms(t), film = await get('/roadmap/the%20films/dig.mp4'), drawing = await get('/roadmap/the%20films/bed%204.PNG');
+    assert.deepEqual([film.status, film.headers['content-type'], film.headers['accept-ranges'], film.body], [200, 'video/mp4', 'bytes', '0123456789']);
+    assert.deepEqual([drawing.status, drawing.headers['content-type'], drawing.body], [200, 'image/png', 'a drawing']);
+  });
+
+  test("a roadmap's film gives the part the browser asks for, so it can be played from any place", async t => {
+    const {get} = await withFilms(t), part = async Range => {
+      const {status, headers, body} = await get('/roadmap/the%20films/dig.mp4', {Range});
+      return [status, headers['content-range'], body];
+    };
+    assert.deepEqual(await part('bytes=2-5'), [206, 'bytes 2-5/10', '2345']);
+    assert.deepEqual(await part('bytes=7-'), [206, 'bytes 7-9/10', '789']);
+    assert.equal((await part('bytes=20-'))[0], 416);
+  });
+
+  test('nothing else opens beside a film, and no film opens from a folder the cards may not show', async t => {
+    const {place, get, page, art} = await withFilms(t), outside = path.join(place.root, 'outside.mp4');
+    ['notes.md', 'table.csv', 'page.html', 'plain'].forEach(name => art(name, 'closed'));
+    fs.mkdirSync(path.join(place.art, 'films', 'secrets'));
+    art('secrets/dig.mp4', 'closed');
+    fs.writeFileSync(outside, 'closed');
+    fs.symlinkSync(outside, path.join(place.art, 'films', 'link.mp4'));
+    fs.symlinkSync(path.join(place.art, 'films', 'notes.md'), path.join(place.art, 'films', 'notes.mp4'));
+    page('garden/plans/own.mp4', 'closed');
+    for (const name of ['the%20films/notes.md', 'the%20films/table.csv', 'the%20films/page.html', 'the%20films/plain', 'the%20films', 'the%20films/', 'the%20films/secrets/dig.mp4', 'the%20films/link.mp4', 'the%20films/notes.mp4',
+      'the%20films/gone.mp4', 'garden/plans/own.mp4', '..%2foutside.mp4', encodeURIComponent(outside), 'the%20films/dig.mp4%00']) {
+      const {status, body} = await get(`/roadmap/${name}`);
+      assert.equal(status, 404, name);
+      assert.ok(!body.includes('closed'), name);
+    }
+    assert.equal((await get('/roadmap/the%20films/dig.mp4')).status, 200);
+  });
+
   test('a page is given as it is now, and nothing in it is changed', async t => {
     const {place, get, page} = await withRoadmap(t), text = '<script>const a = "é";</script>\npassword: hunter2x\n';
     page('all/index.html', text);

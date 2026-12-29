@@ -320,9 +320,11 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
       reply.end();
     },
     [ROADMAP]: (asked, reply, range, address) => {
-      const page = roadmaps.pageOf(wall.roadmaps, wordsOf(address.slice(ROADMAP.length)));
-      if (!page) return refuse(reply, 404, "This page isn't in the folders of the roadmaps.");
-      answer(reply, 200, fs.readFileSync(page), 'text/html; charset=utf-8', 'no-store', ROADMAP_POLICY);
+      const name = wordsOf(address.slice(ROADMAP.length)), page = roadmaps.pageOf(wall.roadmaps, name);
+      if (page) return answer(reply, 200, fs.readFileSync(page), 'text/html; charset=utf-8', 'no-store', ROADMAP_POLICY);
+      const drawing = roadmaps.drawingOf(wall.roadmaps, name, roots);
+      if (!drawing) return refuse(reply, 404, "The wall doesn't open this file. It only opens the roadmap's own pages, and the pictures and films the cards may show.");
+      giveFile(drawing, reply, RANGE.exec(range ?? ''));
     },
     '/file': (asked, reply, range) => giveFile(askedFile(asked), reply, RANGE.exec(range ?? '')),
   };

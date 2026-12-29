@@ -11,9 +11,16 @@ const PAGE_KINDS = {'.html': 'page'};
 // them, so a name that comes from the browser is never used as a path. Then we check where the file really is, links included.
 export function pageOf(folders, name) {
   const above = sharedFolder(folders), page = folders.flatMap(pagesIn).find(file => path.relative(above, file) === name);
-  if (!page) return '';
+  return page ? allowed(page, pictures.realRoots(folders), PAGE_KINDS) : '';
+}
+
+// Gives the file of a picture or a film that a page links to, or nothing when the cards may not show it either. `shown` has the
+// folders of the cards. Those files are too many to list at every request, so here only the check of the cards decides.
+export const drawingOf = (folders, name, shown) => allowed(path.join(sharedFolder(folders), name), shown);
+
+function allowed(file, roots, kinds) {
   try {
-    return pictures.servable(page, pictures.realRoots(folders), PAGE_KINDS);
+    return pictures.servable(file, roots, kinds);
   } catch (error) {
     if (error instanceof pictures.Refused || error.code) return '';
     throw error;

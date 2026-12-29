@@ -42,7 +42,7 @@ pull request: none
 
 `thread` is the title of the thread in the chat app, and it has to be the same, word for word. `state` is one of not started, in progress, ready for review, ready to deploy and completed. A roadmap only opens when it's a page inside the folders of `tickets` or `pages`. A pull request has to be a plain `https` address.
 
-`roadmaps` has the folders of your roadmap pages. The `index.html` in the first one is the central page. `project_roadmaps` says which page belongs to which project, by the name of the project on the wall. That page has to be in one of the folders of `roadmaps`, or the central page opens in its place. The wall gives the `.html` pages of all these folders just as they are, so the links between them work. It doesn't hide lines there as it does on the cards, so keep passwords out of them. A link to a page in a folder you didn't list says that the page isn't there.
+`roadmaps` has the folders of your roadmap pages. The `index.html` in the first one is the central page. `project_roadmaps` says which page belongs to which project, by the name of the project on the wall. That page has to be in one of the folders of `roadmaps`, or the central page opens in its place. The wall gives the `.html` pages of all these folders just as they are, so the links between them work. It doesn't hide lines there as it does on the cards, so keep passwords out of them. A page can also link to pictures and films, and they open when they're in the folders of `pictures`. Any other link says that the wall doesn't open the file.
 
 If you want to give an agent a name of your own, write its thread id, a tab and the name on one line of `names.tsv`. Git leaves that file out too.
 
