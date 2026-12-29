@@ -697,7 +697,7 @@ describe('the server', () => {
 
   test('a file that never shows stays closed, listed or not', async t => {
     const {place, get, far, near, name, write, status} = await withLinks(t);
-    const files = ['.env', '.envrc', 'prod.env', 'secrets/plan.md', 'token.md', 'api-key.txt', 'garden.pem', 'prod.env.local', 'my.envrc', 'env/plan.md', 'prod.env2', 'site.envelope.txt', 'env2/plan.md', 'clientSecret.json', 'authToken.txt', 'secrets2/plan.md', 'server.key.bak', 'site.pem.bak', 'garden.gpg', 'service-account-key.json', 'deploy_key.txt', 'id_dsa', '.npmrc', 'post/grow.token.js', 'owner-words.md', 'Owner-Words-2.html', 'decided.md', 'approved.md', 'post/Decided.md', 'post/owner-words-bed.png', 'post/secrets/bed.png'];
+    const files = ['.env', '.envrc', 'prod.env', 'secrets/plan.md', 'token.md', 'api-key.txt', 'garden.pem', 'prod.env.local', 'my.envrc', 'env/plan.md', 'prod.env2', 'site.envelope.txt', 'env2/plan.md', 'clientSecret.json', 'authToken.txt', 'secrets2/plan.md', 'server.key.bak', 'site.pem.bak', 'garden.gpg', 'service-account-key.json', 'deploy_key.txt', 'passwords.txt', 'myPassword.md', 'etc-passwd', 'post/passwords.js', 'id_dsa', '.npmrc', 'post/grow.token.js', 'owner-words.md', 'Owner-Words-2.html', 'decided.md', 'approved.md', 'post/Decided.md', 'post/owner-words-bed.png', 'post/secrets/bed.png'];
     [...files, 'post/index.html', 'post/undecided.md', 'post/key pose.md', 'post/environment.md', 'secrets/post/index.html', 'secrets/post/look.css'].forEach(file => { write(near(file)); write(path.join(far, file)); });
     fs.symlinkSync(near('decided.md'), near('post/fine.md'));
     fs.symlinkSync(near('post/undecided.md'), near('post/token.md'));
