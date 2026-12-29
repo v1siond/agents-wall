@@ -20,9 +20,10 @@ export class Refused extends Error {}
 const isOwners = file => /^(?:owner-words.*|(?:decided|approved)\.md)$/is.test(path.basename(file));
 // A file of any kind can open here, so we also close a name that only holds a secret word, such as clientSecret.json or prod.env.local. "key" alone
 // means a key pose, so it needs a word beside it that makes it a real one.
-const HOLDS_SECRET = new RegExp([/\.env|(?:^|[^a-z0-9])env(?:rc)?\d*(?:[^a-z0-9]|$)/, /secret|token|credential|password|passwd/, /\.(?:key|pem|p12|pfx|jks|keystore|ppk|gpg)(?:\.|$)/,
-  /(?:account|signing|encryption|deploy|master|server|client|licen[cs]e|recovery|private|access|api|ssh)[^a-z0-9]?keys?(?![a-z])/,
-  /^id_dsa/, /^\.(?:npmrc|netrc|pgpass|htpasswd)$/].map(one => one.source).join('|'));
+// Windows gives a long name a second, short one, such as PASSWO~1.JS. It hides the real name from this check, so it stays closed.
+const HOLDS_SECRET = new RegExp([/\.env|(?:^|[^a-z0-9])env(?:rc)?\d*(?:[^a-z0-9]|$)/, /secret|token|credential|password|passwd/, /\.(?:key|pem|p8|p12|pfx|jks|keystore|ppk|gpg|kdbx)(?![a-z]|[^a-z0-9]?pose)/, /^[^.]{1,6}~\d+(?:\.[^.]{0,3})?$/,
+  /(?:account|signing|encryption|deploy|priv|master|server|client|licen[cs]e|recovery|private|access|api|ssh)[^a-z0-9]*keys?(?![a-z])/, /keyfile/,
+  /(?:^|[^a-z0-9])id_dsa/, /^\.(?:npmrc|netrc|pgpass|htpasswd)$/].map(one => one.source).join('|'));
 const holdsSecret = file => file.toLowerCase().split('/').some(name => HOLDS_SECRET.test(name));
 const isHidden = file => isSecretPath(file) || holdsSecret(file) || isOwners(file);
 

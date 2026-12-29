@@ -716,6 +716,35 @@ describe('the server', () => {
     assert.equal((await get(`/file?path=${place.art}/owner-words.png`)).status, 403);
   });
 
+  test('a key file stays closed when something follows its ending, and a key pose still opens', async t => {
+    const {far, near, name, write, status} = await withLinks(t);
+    const closed = ['garden.key~', 'garden.key-old', 'garden.pem2', 'store.p12~', 'store.p12_old', 'store.jks-old', 'my_id_dsa', 'garden.p8', 'garden.kdbx', 'keyfile.txt', 'privkey.txt', 'api__key.txt', 'api - key.txt'];
+    const open = ['garden.key pose.md', 'garden.key-pose.md', 'garden.keynote', 'monkey.md'], files = [...closed, ...open].flatMap(file => [near(file), path.join(far, file)]);
+    files.forEach(file => write(file));
+    name(...files);
+    const found = async (start, names) => Promise.all(names.map(async file => [file, await status(`${start}/${encodeURIComponent(file)}`)]));
+    for (const start of ['/roadmap', far]) {
+      assert.deepEqual(await found(start, closed), closed.map(file => [file, 404]));
+      assert.deepEqual(await found(start, open), open.map(file => [file, 200]));
+    }
+  });
+
+  test('the short name that Windows gives a long one stays closed, because it hides the real name', async t => {
+    const {place, get, far, near, name, write, status} = await withLinks(t);
+    const closed = ['PASSWO~1.JS', 'OWNER-~1.PNG', 'passw~12.js', 'PRIVAT~1/grow.js'], open = ['grow.js', 'gardens~1.js', 'grow~.js'];
+    ['index.html', ...closed, ...open].forEach(file => { write(near(`post/${file}`)); write(path.join(far, 'post', file)); });
+    write(near('DECIDE~1.MD'));
+    name(near('post/index.html'), path.join(far, 'post/index.html'), near('DECIDE~1.MD'));
+    const found = async (start, names) => Promise.all(names.map(async file => [file, await status(`${start}/post/${file}`)]));
+    for (const start of ['/roadmap', far]) {
+      assert.deepEqual(await found(start, closed), closed.map(file => [file, 404]));
+      assert.deepEqual(await found(start, open), open.map(file => [file, 200]));
+    }
+    assert.equal(await status('/roadmap/DECIDE~1.MD'), 404);
+    write(path.join(place.art, 'OWNER-~1.PNG'));
+    assert.equal((await get(`/file?path=${place.art}/OWNER-~1.PNG`)).status, 403);
+  });
+
   test("a listed page runs apart from the wall, with its own pictures and fonts, and an image with a script does too", async t => {
     const {get, near, name, write} = await withLinks(t);
     ['post/index.html', 'post/bed.svg', 'post/hand.ttf', 'post/plan.md'].forEach(file => write(near(file)));
