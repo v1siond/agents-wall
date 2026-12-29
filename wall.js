@@ -2,6 +2,7 @@
 //
 //     node wall.js serve
 //     node wall.js serve --port 8790
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -9,6 +10,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { setImmediate as breath } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import * as linked from './linked.js';
 import * as pictures from './pictures.js';
 import * as roadmaps from './roadmaps.js';
 import * as sessions from './sessions.js';
@@ -27,7 +29,11 @@ const LINE_ENDS = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/;
 const POLICY = "default-src 'none'; img-src 'self'; media-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'";
 // A roadmap has its own scripts. The sandbox takes it out of the wall's own site, so they can't read the wall or open anything through it.
 const ROADMAP_POLICY = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'";
+// A page that a roadmap links to has its pictures, styles, scripts and fonts beside it, so it may also load those from the wall.
+const LINKED_POLICY = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src 'self' data:; media-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'";
 const ROADMAP = '/roadmap/';
+// An address may begin with a word. What follows it has to be a path of the wall, never the name of another site.
+const WITH_WORD = /^\/~([0-9a-f]{32})(\/[\w.%-].*)$/;
 
 const seconds = () => Date.now() / 1000;
 
@@ -35,10 +41,10 @@ const seconds = () => Date.now() / 1000;
 export function readSettings(file) {
   try {
     const given = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const {tickets: ticketFolders = [], pages = [], roadmaps: roadmapFolders = [], project_roadmaps: ownRoadmaps = {}} = given; // a wall with no tickets doesn't need to name them
+    const {tickets: ticketFolders = [], pages = [], roadmaps: roadmapFolders = [], project_roadmaps: ownRoadmaps = {}, linked_files: linkedFiles = ''} = given; // a wall with no tickets doesn't need to name them
     return {sessions: folder(given.sessions), chatTool: folder(given.chat_tool), pictures: foldersOf(given.pictures, 'pictures'),
       tickets: foldersOf(ticketFolders, 'tickets'), pages: foldersOf(pages, 'pages'), roadmaps: foldersOf(roadmapFolders, 'roadmaps'),
-      projectRoadmaps: pagesOf(ownRoadmaps, 'project_roadmaps')};
+      projectRoadmaps: pagesOf(ownRoadmaps, 'project_roadmaps'), linkedFiles: folder(linkedFiles)};
   } catch (error) {
     throw new Error(`We can't read the folders from ${file} (${error.message}). The README shows what to write in it.`);
   }
@@ -63,7 +69,7 @@ function folder(name) {
 export class Wall {
   constructor(settings, names) {
     Object.assign(this, {sessionFiles: settings.sessions, chatTool: settings.chatTool, tickets: settings.tickets, pages: settings.pages, roadmaps: settings.roadmaps,
-      projectRoadmaps: settings.projectRoadmaps ?? {}, names});
+      projectRoadmaps: settings.projectRoadmaps ?? {}, linkedFiles: settings.linkedFiles ?? '', names});
     this.find = pictures.findIn(settings.pictures);
     this.started = Math.floor(seconds());
     this.environment = fs.readFileSync(path.join(this.chatTool, 'environment-id'), 'utf8').trim();
@@ -303,12 +309,26 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
   const roots = pictures.realRoots(folders);
   const askedFile = asked => pictures.servable(asked.get('path') ?? '', roots);
 
+  // Another website can ask for a script too, and nothing in the request says who asks. So a listed page is sent on to an address with a
+  // word that only the wall knows. The files beside the page are asked for with the same word, and only then may a script be used.
+  const word = randomBytes(16).toString('hex');
+
+  // `onward` is the same address with the word in front, or nothing when the request had it.
+  const giveLinked = (file, reply, range, onward, missing) => {
+    const found = linked.linkedFile(wall.linkedFiles, file);
+    if (!found) return refuse(reply, 404, missing);
+    const kind = linked.kindOf(found);
+    if (onward && linked.isPage(kind)) return sendOn(reply, onward);
+    if (onward && linked.isScript(kind)) reply.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    if (!onward && linked.needsLeave(kind)) reply.setHeader('Access-Control-Allow-Origin', '*');
+    giveFile(found, reply, RANGE.exec(range ?? ''), kind, 'no-store', linked.isOnlySeen(kind) ? POLICY : LINKED_POLICY);
+  };
   // A link that climbs out of the roadmaps loses its dots at the top of the site, so it asks for a full path on the disk. The check of the
-  // cards decides here too.
-  const byFullPath = (address, reply, range) => {
-    const drawing = pictures.allowed(wordsOf(address), roots);
-    if (!drawing) return refuse(reply, 404, "There's no page at this address.");
-    giveFile(drawing, reply, RANGE.exec(range ?? ''));
+  // cards decides here too, and then the list. A file that's beside the roadmaps has a name there, so it doesn't open by its full path.
+  const byFullPath = (address, reply, range, onward) => {
+    const file = wordsOf(address), drawing = pictures.allowed(file, roots);
+    if (drawing) return giveFile(drawing, reply, RANGE.exec(range ?? ''));
+    giveLinked(roadmaps.isBeside(wall.roadmaps, file) ? '' : file, reply, range, onward, "There's no page at this address.");
   };
 
   const pages = {
@@ -324,16 +344,16 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
     '/roadmap': (asked, reply) => {
       const first = wall.roadmapOf(asked.get('project') ?? '');
       if (!first) return refuse(reply, 404, "There's no roadmap page yet.");
-      reply.writeHead(302, {...headers('text/plain; charset=utf-8', 0, 'no-store'), Location: ROADMAP + first.split('/').map(encodeURIComponent).join('/')});
-      reply.end();
+      sendOn(reply, ROADMAP + first.split('/').map(encodeURIComponent).join('/'));
     },
-    [ROADMAP]: (asked, reply, range, address) => {
+    [ROADMAP]: (asked, reply, range, onward, address) => {
       // A film is asked for in many parts, so we look for it before we list the pages.
       const name = wordsOf(address.slice(ROADMAP.length)), drawing = roadmaps.drawingOf(wall.roadmaps, name, roots);
       if (drawing) return giveFile(drawing, reply, RANGE.exec(range ?? ''));
-      const page = roadmaps.pageOf(wall.roadmaps, name);
-      if (!page) return refuse(reply, 404, "The wall doesn't open this file. It only opens the roadmap's own pages, and the pictures and films the cards may show.");
-      answer(reply, 200, fs.readFileSync(page), 'text/html; charset=utf-8', 'no-store', ROADMAP_POLICY);
+      const page = roadmaps.pageOf(wall.roadmaps, name), file = roadmaps.placeOf(wall.roadmaps, name);
+      // A page that's on the list too may load what's beside it, so it goes out as a listed one.
+      if (page && !linked.linkedFile(wall.linkedFiles, file)) return answer(reply, 200, fs.readFileSync(page), 'text/html; charset=utf-8', 'no-store', ROADMAP_POLICY);
+      giveLinked(roadmaps.isBeside(wall.roadmaps, file) ? file : '', reply, range, onward, "The wall doesn't open this file. It only opens the roadmap's own pages, the files they link to, and the pictures and films the cards may show.");
     },
     '/file': (asked, reply, range) => giveFile(askedFile(asked), reply, RANGE.exec(range ?? '')),
   };
@@ -358,11 +378,14 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
     if (routes === actions && !own.some(name => request.headers.origin === `http://${name}`)) return refuse(reply, 403, "Only the wall's own page can ask for this.");
     // Another site could point its own name at this machine and read the wall, so we only answer to our own names.
     if (!own.includes(request.headers.host)) return refuse(reply, 403, 'This page only opens on this machine.');
-    const [, address, query] = /^([^?#]*)\??([^#]*)/.exec(request.url);
-    const route = address.startsWith(ROADMAP) ? ROADMAP : address;
+    const [, given, rest] = WITH_WORD.exec(request.url) ?? [], hasWord = given === word;
+    if (given && !hasWord) return sendOn(reply, rest); // the wall started again since, so the page gets the new word
+    const [, address, query] = /^([^?#]*)\??([^#]*)/.exec(hasWord ? rest : request.url), onward = hasWord ? '' : `/~${word}${request.url}`;
+    // With the word only the roadmaps and the files answer, never the wall's own page or its cards.
+    const route = [address.startsWith(ROADMAP) && ROADMAP, !hasWord && address].find(Boolean) ?? '';
     try {
-      if (!Object.hasOwn(routes, route)) return byFullPath(routes === pages ? address : '', reply, request.headers.range);
-      await routes[route](new URLSearchParams(query), reply, request.headers.range, address);
+      if (!Object.hasOwn(routes, route)) return byFullPath(routes === pages ? address : '', reply, request.headers.range, onward);
+      await routes[route](new URLSearchParams(query), reply, request.headers.range, onward, address);
     } catch (error) {
       if (reply.headersSent) return reply.destroy();
       if (error instanceof pictures.Refused) return refuse(reply, 403, error.message);
@@ -372,13 +395,14 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
   return server;
 }
 
-function giveFile(source, reply, part) {
+function giveFile(source, reply, part, kind = pictures.KINDS[path.extname(source).toLowerCase()], keep = 'max-age=60', policy = POLICY) {
   const {size} = fs.statSync(source), first = part ? Number(part[1]) : 0;
   const last = part?.[2] ? Math.min(Number(part[2]), size - 1) : size - 1;
+  if (!size && !part) return answer(reply, 200, Buffer.alloc(0), kind, keep, policy);
   if (first > last) return refuse(reply, 416, 'The file ends before the part you asked for.');
   if (part) reply.setHeader('Content-Range', `bytes ${first}-${last}/${size}`);
   reply.setHeader('Accept-Ranges', 'bytes');
-  reply.writeHead(part ? 206 : 200, headers(pictures.KINDS[path.extname(source).toLowerCase()], last - first + 1, 'max-age=60'));
+  reply.writeHead(part ? 206 : 200, headers(kind, last - first + 1, keep, policy));
   pipeline(fs.createReadStream(source, {start: first, end: last}), reply, () => {}); // the page may leave before the file is sent whole
 }
 
@@ -388,6 +412,11 @@ const headers = (kind, length, keep, policy = POLICY) => ({'Content-Type': kind,
 function answer(reply, code, body, kind, keep = 'no-store', policy = POLICY) {
   reply.writeHead(code, headers(kind, body.length, keep, policy));
   reply.end(body);
+}
+
+function sendOn(reply, address) {
+  reply.writeHead(302, {...headers('text/plain; charset=utf-8', 0, 'no-store'), Location: address});
+  reply.end();
 }
 
 const refuse = (reply, code, reason) => answer(reply, code, Buffer.from(reason + '\n'), 'text/plain; charset=utf-8');

@@ -24,7 +24,8 @@ You have to tell it where your folders are. Write them in a file called `setting
   "tickets": ["~/work/tickets"],
   "pages": ["~/work/roadmaps"],
   "roadmaps": ["~/work/roadmap", "~/work/garden/roadmap"],
-  "project_roadmaps": {"garden": "~/work/garden/roadmap/index.html"}
+  "project_roadmaps": {"garden": "~/work/garden/roadmap/index.html"},
+  "linked_files": "~/work/roadmap/linked-files.json"
 }
 ```
 
@@ -43,6 +44,10 @@ pull request: none
 `thread` is the title of the thread in the chat app, and it has to be the same, word for word. `state` is one of not started, in progress, ready for review, ready to deploy and completed. A roadmap only opens when it's a page inside the folders of `tickets` or `pages`. A pull request has to be a plain `https` address.
 
 `roadmaps` has the folders of your roadmap pages. The `index.html` in the first one is the central page. `project_roadmaps` says which page belongs to which project, by the name of the project on the wall. That page has to be in one of the folders of `roadmaps`, or the central page opens in its place. The wall gives the `.html` pages of all these folders just as they are, so the links between them work. It doesn't hide lines there as it does on the cards, so keep passwords out of them. A page can also link to pictures and films, and they open when they're in the folders of `pictures`. Any other link says that the wall doesn't open the file.
+
+`linked_files` is a list of more files that the roadmaps link to. It's a JSON list of full paths, and whoever makes the roadmaps writes it. A file on the list opens whatever its kind. When it's a page, the pictures, films, styles, scripts and fonts in its folder open too, and those in the folders under it. The wall reads the list at every request, so a new link works at once. A file has the same address as on the roadmap, and one outside the folder of the roadmaps has its full path as its address. When you open a listed page, the wall puts a random word in front of its address, such as `/~3f0c.../roadmap/post/index.html`. Only the page's own files get that word, so another website can't use the page's scripts or fonts. The word changes when the wall starts again, and an address with an old word still leads to the page.
+
+Some files never open, listed or not. Those are the ones with a secret word in their name or in a folder of their path, such as `.env`, `clientSecret.json`, `token`, `passwords.txt` or a key file, and the owner's own words: `decided.md`, `approved.md` and every name that begins with `owner-words`. The wall only looks at the names. It doesn't hide lines inside a listed file, so keep passwords out of them.
 
 If you want to give an agent a name of your own, write its thread id, a tab and the name on one line of `names.tsv`. Git leaves that file out too.
 

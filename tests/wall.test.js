@@ -361,10 +361,11 @@ describe('the settings', () => {
     process.env.WALL_ART = '/art';
     t.after(() => { delete process.env.WALL_ART; });
     assert.deepEqual(read(t, '{"sessions": "~/sessions", "chat_tool": "$HOME/tool", "pictures": ["$WALL_ART/a", "/b"]}'),
-      {sessions: `${os.homedir()}/sessions`, chatTool: `${os.homedir()}/tool`, pictures: ['/art/a', '/b'], tickets: [], pages: [], roadmaps: [], projectRoadmaps: {}});
+      {sessions: `${os.homedir()}/sessions`, chatTool: `${os.homedir()}/tool`, pictures: ['/art/a', '/b'], tickets: [], pages: [], roadmaps: [], projectRoadmaps: {}, linkedFiles: ''});
     const {tickets, pages} = read(t, '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "tickets": ["$WALL_ART/tickets"], "pages": ["~/pages"]}');
     assert.deepEqual([tickets, pages], [['/art/tickets'], [`${os.homedir()}/pages`]]);
     assert.deepEqual(read(t, '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": ["$WALL_ART/roadmap"]}').roadmaps, ['/art/roadmap']);
+    assert.equal(read(t, '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "linked_files": "$WALL_ART/linked.json"}').linkedFiles, '/art/linked.json');
     assert.deepEqual(read(t, '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "project_roadmaps": {"garden": "$WALL_ART/garden/index.html"}}').projectRoadmaps, {garden: '/art/garden/index.html'});
   });
 
@@ -373,6 +374,7 @@ describe('the settings', () => {
       '{"sessions": "/a", "chat_tool": "/b", "pictures": "/c"}',
       '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "tickets": "/c"}', '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "pages": [1]}',
       '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": "/c"}', '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": [1]}',
+      '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "linked_files": ["/c"]}',
       ...['["/c"]', '"/c"', 'null', '{"garden": 1}'].map(given => `{"sessions": "/a", "chat_tool": "/b", "pictures": [], "project_roadmaps": ${given}}`)]) {
       assert.throws(() => read(t, text), /settings\.json/, String(text));
     }
@@ -603,6 +605,211 @@ describe('the server', () => {
     assert.equal((await get('/roadmap/the%20films/dig.mp4')).status, 200);
   });
 
+  // The maker of the roadmap writes a list of the files its pages link to. Some are beside the roadmaps, and `far` is outside.
+  async function withLinks(t) {
+    const served = await withRoadmap(t), {place, made, page} = served, far = path.join(place.root, 'far'), list = path.join(place.pages, 'linked.json');
+    made.linkedFiles = list;
+    const write = (file, text = 'closed') => {
+      fs.mkdirSync(path.dirname(file), {recursive: true});
+      fs.writeFileSync(file, text);
+    };
+    const name = (...files) => fs.writeFileSync(list, JSON.stringify(files));
+    const status = async address => (await get(address)).status;
+    // A listed page is sent on to an address with a word that only the wall knows, and a browser follows.
+    const get = async (address, headers) => {
+      const first = await served.get(address, headers);
+      return first.status === 302 ? served.get(first.headers.location, headers) : first;
+    };
+    return {...served, get, plainly: served.get, far, name, write, status, list, near: file => path.join(place.pages, file)};
+  }
+
+  test('a listed file opens whatever its kind, by its place beside the roadmaps or by its full path when it is outside', async t => {
+    const {get, post, far, near, name, write} = await withLinks(t), given = {'posts/one.html': 'text/html; charset=utf-8', 'posts/plan 1.md': 'text/plain; charset=utf-8', 'posts/beds.csv': 'text/plain; charset=utf-8',
+      'posts/bed.png': 'image/png', 'posts/dig.mp4': 'video/mp4', 'posts/seeds.zip': 'application/octet-stream'};
+    Object.keys(given).forEach(file => { write(near(file), `near ${file}`); write(path.join(far, file), `far ${file}`); });
+    name(...Object.keys(given).flatMap(file => [near(file), path.join(far, file)]));
+    for (const [file, kind] of Object.entries(given)) {
+      const beside = await get(`/roadmap/${encodeURI(file)}`), outside = await get(encodeURI(path.join(far, file)));
+      assert.deepEqual([beside.status, beside.headers['content-type'], beside.body], [200, kind, `near ${file}`]);
+      assert.deepEqual([outside.status, outside.headers['content-type'], outside.body], [200, kind, `far ${file}`]);
+    }
+    assert.equal((await post(path.join(far, 'posts/beds.csv'))).status, 404);
+    write(near('posts/one.html'), '');
+    const empty = await get('/roadmap/posts/one.html');
+    assert.deepEqual([empty.status, empty.body], [200, '']);
+    const part = await get(path.join(far, 'posts/dig.mp4'), {Range: 'bytes=0-2'});
+    assert.deepEqual([part.status, part.body], [206, 'far']);
+  });
+
+  test('a link that is new on the list works at once, and one that left it is closed again', async t => {
+    const {get, near, name, write, status, list} = await withLinks(t);
+    write(near('look.css'));
+    ['one.md', 'two.md'].forEach(file => write(near(file)));
+    name(near('one.md'));
+    assert.deepEqual([await status('/roadmap/one.md'), await status('/roadmap/two.md')], [200, 404]);
+    assert.equal((await get('/roadmap/one.md')).headers['cache-control'], 'no-store'); // or the browser would keep it open after it left the list
+    name(near('two.md'));
+    assert.deepEqual([await status('/roadmap/one.md'), await status('/roadmap/two.md')], [404, 200]);
+    for (const broken of ['["' + near('two.md'), '{}', 'null', '"/"', '[1, null, {}, ["/"]]']) {
+      fs.writeFileSync(list, broken);
+      assert.deepEqual([await status('/roadmap/two.md'), await status('/roadmap/look.css')], [404, 404], broken);
+    }
+    fs.rmSync(list);
+    assert.equal(await status('/roadmap/two.md'), 404);
+    assert.equal(await status('/roadmap/all/index.html'), 200);
+  });
+
+  test('only what a page is made of opens beside it, in its folder and the folders under it', async t => {
+    const {get, far, near, name, write, status} = await withLinks(t), made = {'look.css': 'text/css; charset=utf-8', 'grow.js': 'text/javascript; charset=utf-8', 'art/bed.png': 'image/png', 'art/bed.svg': 'image/svg+xml', 'art/dig.webm': 'video/webm', 'fonts/hand.ttf': 'font/ttf', 'fonts/hand.woff2': 'font/woff2'};
+    for (const file of [...Object.keys(made), 'notes.md', 'beds.csv', 'other.html', 'plain', 'data.json', 'seeds.zip', 'paper.pdf']) { write(near(`post/${file}`)); write(path.join(far, 'post', file)); }
+    [near('post/index.html'), path.join(far, 'post/index.html'), near('look.css'), near('post-two/look.css'), near('sheet/list.md'), near('sheet/bed.png')].forEach(file => write(file));
+    name(near('post/index.html'), path.join(far, 'post/index.html'), near('sheet/list.md'));
+    for (const start of ['/roadmap', far]) {
+      for (const [file, kind] of Object.entries(made)) {
+        const found = await get(`${start}/post/${file}`);
+        assert.deepEqual([found.status, found.headers['content-type']], [200, kind], file);
+      }
+      for (const file of ['notes.md', 'beds.csv', 'other.html', 'plain', 'data.json', 'seeds.zip', 'paper.pdf', '']) assert.equal(await status(`${start}/post/${file}`), 404, file);
+    }
+    for (const file of ['look.css', 'post-two/look.css', 'sheet/bed.png']) assert.equal(await status(`/roadmap/${file}`), 404, file);
+    fs.symlinkSync(near('post'), near('way'));
+    assert.equal(await status('/roadmap/way/look.css'), 404);
+    write(near('led/look.css'));
+    fs.symlinkSync(near('post/index.html'), near('led/index.html'));
+    name(near('led/index.html'));
+    assert.equal(await status('/roadmap/led/look.css'), 404);
+    name(near('post/index.html'), near('led/index.html'));
+    assert.equal(await status('/roadmap/post/look.css'), 200);
+    fs.rmSync(near('post/index.html'));
+    assert.equal(await status('/roadmap/post/look.css'), 404);
+  });
+
+  test('a link never leads out of the list, whichever way it is written', async t => {
+    const {far, near, name, write, status} = await withLinks(t), closed = path.join(far, 'closed.md');
+    [closed, path.join(far, 'open.md'), path.join(far, 'bed.png'), near('post/index.html'), near('post/real.md')].forEach(file => write(file));
+    fs.symlinkSync(closed, near('post/note.md'));
+    fs.symlinkSync(path.join(far, 'bed.png'), near('post/bed.png'));
+    fs.symlinkSync(far, near('post/folder'));
+    fs.symlinkSync(near('post/real.md'), near('post/way.md'));
+    name(near('post/index.html'), near('post/note.md'), near('post/real.md'), near('post/way.md'), near('post/folder/closed.md'), far, path.join(far, 'open.md'), `${near('post')}/../post/index.html`);
+    assert.deepEqual([await status('/roadmap/post/real.md'), await status('/roadmap/post/way.md')], [200, 200]);
+    for (const address of ['/roadmap/post/note.md', '/roadmap/post/bed.png', '/roadmap/post/folder/closed.md', '/roadmap/post/folder/bed.png', closed, far, `${far}/`, `/roadmap/..%2ffar%2fclosed.md`,
+      near('post/real.md'), `/roadmap/${encodeURIComponent(near('post/real.md'))}`, '/roadmap/post/real.md%00', `${far}/%00`, `/roadmap/..%2ffar%2fopen.md`, `${far}/../far/open.md`, '//etc/passwd', '/etc/passwd']) {
+      assert.equal(await status(address), 404, address);
+    }
+    assert.equal(await status(path.join(far, 'open.md')), 200);
+  });
+
+  test('a file that never shows stays closed, listed or not', async t => {
+    const {place, get, far, near, name, write, status} = await withLinks(t);
+    const files = ['.env', '.envrc', 'prod.env', 'secrets/plan.md', 'token.md', 'api-key.txt', 'garden.pem', 'prod.env.local', 'my.envrc', 'env/plan.md', 'prod.env2', 'site.envelope.txt', 'env2/plan.md', 'clientSecret.json', 'authToken.txt', 'secrets2/plan.md', 'server.key.bak', 'site.pem.bak', 'garden.gpg', 'service-account-key.json', 'deploy_key.txt', 'passwords.txt', 'myPassword.md', 'etc-passwd', 'post/passwords.js', 'id_dsa', '.npmrc', 'post/grow.token.js', 'owner-words.md', 'Owner-Words-2.html', 'decided.md', 'approved.md', 'post/Decided.md', 'post/owner-words-bed.png', 'post/secrets/bed.png'];
+    [...files, 'post/index.html', 'post/undecided.md', 'post/key pose.md', 'post/environment.md', 'secrets/post/index.html', 'secrets/post/look.css'].forEach(file => { write(near(file)); write(path.join(far, file)); });
+    fs.symlinkSync(near('decided.md'), near('post/fine.md'));
+    fs.symlinkSync(near('post/undecided.md'), near('post/token.md'));
+    name(near('post/token.md'), ...[...files, 'post/index.html', 'post/undecided.md', 'post/key pose.md', 'post/environment.md', 'post/fine.md', 'secrets/post/index.html'].flatMap(file => [near(file), path.join(far, file)]));
+    for (const start of ['/roadmap', far]) {
+      for (const file of [...files, 'secrets/post/index.html', 'secrets/post/look.css']) assert.equal(await status(`${start}/${file}`), 404, `${start} ${file}`);
+      for (const open of ['undecided.md', 'key%20pose.md', 'environment.md']) assert.equal(await status(`${start}/post/${open}`), 200, open);
+    }
+    assert.deepEqual([await status('/roadmap/post/fine.md'), await status('/roadmap/post/token.md')], [404, 404]);
+    write(path.join(place.art, 'owner-words.png'));
+    assert.equal((await get(`/file?path=${place.art}/owner-words.png`)).status, 403);
+  });
+
+  test('a key file stays closed when something follows its ending, and a key pose still opens', async t => {
+    const {far, near, name, write, status} = await withLinks(t);
+    const closed = ['garden.key~', 'garden.key-old', 'garden.pem2', 'store.p12~', 'store.p12_old', 'store.jks-old', 'my_id_dsa', 'garden.p8', 'garden.kdbx', 'keyfile.txt', 'privkey.txt', 'api__key.txt', 'api - key.txt'];
+    const open = ['garden.key pose.md', 'garden.key-pose.md', 'garden.keynote', 'monkey.md'], files = [...closed, ...open].flatMap(file => [near(file), path.join(far, file)]);
+    files.forEach(file => write(file));
+    name(...files);
+    const found = async (start, names) => Promise.all(names.map(async file => [file, await status(`${start}/${encodeURIComponent(file)}`)]));
+    for (const start of ['/roadmap', far]) {
+      assert.deepEqual(await found(start, closed), closed.map(file => [file, 404]));
+      assert.deepEqual(await found(start, open), open.map(file => [file, 200]));
+    }
+  });
+
+  test('the short name that Windows gives a long one stays closed, because it hides the real name', async t => {
+    const {place, get, far, near, name, write, status} = await withLinks(t);
+    const closed = ['PASSWO~1.JS', 'OWNER-~1.PNG', 'passw~12.js', 'PRIVAT~1/grow.js'], open = ['grow.js', 'gardens~1.js', 'grow~.js'];
+    ['index.html', ...closed, ...open].forEach(file => { write(near(`post/${file}`)); write(path.join(far, 'post', file)); });
+    write(near('DECIDE~1.MD'));
+    name(near('post/index.html'), path.join(far, 'post/index.html'), near('DECIDE~1.MD'));
+    const found = async (start, names) => Promise.all(names.map(async file => [file, await status(`${start}/post/${file}`)]));
+    for (const start of ['/roadmap', far]) {
+      assert.deepEqual(await found(start, closed), closed.map(file => [file, 404]));
+      assert.deepEqual(await found(start, open), open.map(file => [file, 200]));
+    }
+    assert.equal(await status('/roadmap/DECIDE~1.MD'), 404);
+    write(path.join(place.art, 'OWNER-~1.PNG'));
+    assert.equal((await get(`/file?path=${place.art}/OWNER-~1.PNG`)).status, 403);
+  });
+
+  test("a listed page runs apart from the wall, with its own pictures and fonts, and an image with a script does too", async t => {
+    const {get, near, name, write} = await withLinks(t);
+    ['post/index.html', 'post/bed.svg', 'post/hand.ttf', 'post/plan.md'].forEach(file => write(near(file)));
+    name(near('post/index.html'), near('post/plan.md'));
+    for (const file of ['index.html', 'bed.svg', 'plan.md']) {
+      const policy = (await get(`/roadmap/post/${file}`)).headers['content-security-policy'];
+      assert.match(policy, /^sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src 'self' data:/, file);
+      assert.ok(!policy.includes('allow-same-origin') && !policy.includes('connect-src'), file);
+    }
+    // A browser won't play a film that is alone in the sandbox, and a film or a photo can't hold a script.
+    ['post/dig.mp4', 'post/dig.webm', 'post/bed.png'].forEach(file => write(near(file)));
+    for (const file of ['dig.mp4', 'dig.webm', 'bed.png']) assert.ok(!(await get(`/roadmap/post/${file}`)).headers['content-security-policy'].includes('sandbox'), file);
+  });
+
+  test("a page's own scripts and fonts load, and another website can't use them", async t => {
+    const {plainly, far, near, name, write} = await withLinks(t), files = ['index.html', 'grow.js', 'grow.mjs', 'hand.ttf', 'plan.md', 'bed.png'];
+    files.forEach(file => { write(near(`post/${file}`)); write(path.join(far, 'post', file)); });
+    name(near('post/index.html'), path.join(far, 'post/index.html'), near('garden/plans/index.html'), near('post/grow.js'), near('post/plan.md'));
+    const rules = async address => { const {status, headers} = await plainly(address); return [status, headers['access-control-allow-origin'], headers['cross-origin-resource-policy']]; };
+    for (const start of ['/roadmap/post', `${far}/post`]) {
+      const {status, headers: {location}} = await plainly(`${start}/index.html`), beside = file => new URL(file, `http://wall${location}`).pathname;
+      assert.equal(status, 302);
+      assert.match(location, /^\/~[0-9a-f]{32}\//);
+      assert.ok(location.endsWith(`${start}/index.html`));
+      assert.equal((await plainly(location)).body, 'closed');
+      for (const file of ['grow.js', 'grow.mjs', 'hand.ttf']) assert.deepEqual(await rules(beside(file)), [200, '*', undefined], file);
+      assert.deepEqual(await rules(beside('bed.png')), [200, undefined, undefined]);
+      // Without the word, a browser gives a script to nobody, and a font only by itself.
+      for (const file of ['grow.js', 'grow.mjs']) assert.deepEqual(await rules(`${start}/${file}`), [200, undefined, 'same-origin'], file);
+      assert.deepEqual(await rules(`${start}/hand.ttf`), [200, undefined, undefined]);
+    }
+    assert.match((await plainly('/roadmap/garden/plans/index.html')).headers.location, /^\/~[0-9a-f]{32}\/roadmap\/garden\/plans\/index\.html$/);
+    assert.deepEqual(await rules('/roadmap/post/plan.md'), [200, undefined, undefined]);
+  });
+
+  test('the word changes each time the wall starts', async t => {
+    const words = [];
+    for (let start = 0; start < 2; start += 1) {
+      const {plainly, near, name, write} = await withLinks(t);
+      write(near('post/index.html'));
+      name(near('post/index.html'));
+      words.push((await plainly('/roadmap/post/index.html')).headers.location.slice(0, 34));
+    }
+    assert.notEqual(words[0], words[1]);
+  });
+
+  test('an address with an old word leads to the page all the same, and never to another website', async t => {
+    const {get, plainly, post, near, name, write, status} = await withLinks(t), old = `/~${'0'.repeat(32)}`;
+    write(near('post/index.html'), 'open');
+    write(near('post/grow.js'));
+    name(near('post/index.html'));
+    assert.equal((await plainly(`${old}/roadmap/post/index.html?tab=2`)).headers.location, '/roadmap/post/index.html?tab=2');
+    assert.match((await plainly('/roadmap/post/index.html?tab=2')).headers.location, /^\/~[0-9a-f]{32}\/roadmap\/post\/index\.html\?tab=2$/);
+    assert.equal((await plainly(`${old}/roadmap/post/grow.js`)).headers['access-control-allow-origin'], undefined);
+    for (const address of [`${old}//far.example/`, `${old}/\\far.example/`, old, `${old}/`, '/~/roadmap/post/index.html']) {
+      const {status: answer, headers} = await plainly(address);
+      assert.ok(answer === 404 || headers.location === '/', address);
+    }
+    const {location} = (await plainly('/roadmap/post/index.html')).headers, word = location.slice(0, 34);
+    assert.equal((await post(`${word}/open?id=t:digger`)).status, 404);
+    assert.equal(await status(`${word}/roadmap/post/gone.js`), 404);
+    assert.equal((await plainly(`${word}/roadmap/all/index.html`)).status, 200);
+    assert.notEqual((await get(`${word}/cards.json`)).status, 200);
+  });
+
   test("a link that climbs out of the roadmaps asks for a film by its full path, and the cards' check decides", async t => {
     const {place, get, post, art} = await withFilms(t), outside = path.join(place.root, 'outside.mp4'), films = path.join(place.art, 'films');
     fs.writeFileSync(outside, 'closed');
@@ -650,6 +857,13 @@ describe('the server', () => {
     made.roadmaps = ['all', 'garden/plans'].map(name => path.join(way('pages by a link'), name));
     made.projectRoadmaps = {garden: path.join(place.pages, 'garden/plans/index.html')};
     assert.deepEqual(await leads(), ['/roadmap/garden/plans/index.html', 200]);
+  });
+
+  test('a listed page in a folder of the roadmaps may load what is beside it too', async t => {
+    const {get, near, name} = await withLinks(t), policy = async page => (await get(`/roadmap/${page}`)).headers['content-security-policy'];
+    name(near('garden/plans/index.html'));
+    assert.match(await policy('garden/plans/index.html'), /^sandbox [^;]*; default-src 'none'; img-src 'self' data:/);
+    assert.match(await policy('all/index.html'), /^sandbox [^;]*; default-src 'none'; img-src data:/);
   });
 
   test('a page is given as it is now, and nothing in it is changed', async t => {

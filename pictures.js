@@ -16,6 +16,17 @@ const AT_ONCE = 3; // the agents need the processors more than the wall does
 // We throw this when the page can't show the file.
 export class Refused extends Error {}
 
+// The owner's own words and approvals never show, whichever way a file of that name is asked for.
+const isOwners = file => /^(?:owner-words.*|(?:decided|approved)\.md)$/is.test(path.basename(file));
+// A file of any kind can open here, so we also close a name that only holds a secret word, such as clientSecret.json or prod.env.local. "key" alone
+// means a key pose, so it needs a word beside it that makes it a real one.
+// Windows gives a long name a second, short one, such as PASSWO~1.JS. It hides the real name from this check, so it stays closed.
+const HOLDS_SECRET = new RegExp([/\.env|(?:^|[^a-z0-9])env(?:rc)?\d*(?:[^a-z0-9]|$)/, /secret|token|credential|password|passwd/, /\.(?:key|pem|p8|p12|pfx|jks|keystore|ppk|gpg|kdbx)(?![a-z]|[^a-z0-9]?pose)/, /^[^.]{1,6}~\d+(?:\.[^.]{0,3})?$/,
+  /(?:account|signing|encryption|deploy|priv|master|server|client|licen[cs]e|recovery|private|access|api|ssh)[^a-z0-9]*keys?(?![a-z])/, /keyfile/,
+  /(?:^|[^a-z0-9])id_dsa/, /^\.(?:npmrc|netrc|pgpass|htpasswd)$/].map(one => one.source).join('|'));
+const holdsSecret = file => file.toLowerCase().split('/').some(name => HOLDS_SECRET.test(name));
+const isHidden = file => isSecretPath(file) || holdsSecret(file) || isOwners(file);
+
 const kindOf = file => path.extname(file).toLowerCase();
 
 function realPath(file) {
@@ -37,11 +48,11 @@ function placeOnDisk(file) {
 }
 
 // Gives the real file behind a path. We refuse it unless it's inside the roots and of one of the kinds, which are pictures and films
-// when none are given.
+// when none are given. With `null` any kind will do.
 export function servable(file, roots, kinds = KINDS) {
   if (!file.startsWith('/') || file.includes('\0')) throw new Refused('We need the full path of the file.');
   const real = placeOnDisk(file);
-  if (!Object.hasOwn(kinds, kindOf(real)) || isSecretPath(file) || isSecretPath(real)) throw new Refused('We only show pictures and films.');
+  if ((kinds && !Object.hasOwn(kinds, kindOf(real))) || isHidden(file) || isHidden(real)) throw new Refused('We only show pictures and films.');
   if (!roots.some(root => real.startsWith(root.replace(/\/*$/, '/')))) throw new Refused('This file is outside the folders of the work.');
   if (!fs.statSync(real, {throwIfNoEntry: false})?.isFile()) throw new Refused("We can't find this file.");
   return real;
