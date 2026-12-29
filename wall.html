@@ -69,7 +69,7 @@ article.working{border-color:#5cc489}article.fresh{animation:fresh 2.5s}
 <script>
 const $ = id => document.getElementById(id);
 const make = (tag, look = '', text = '') => { const e = document.createElement(tag); e.className = look; e.textContent = text; return e; };
-const STATES = {working: 'Working now', waiting: 'Waiting for its helpers', done: 'Done', stopped: 'Stopped', failed: 'Failed', idle: 'Idle'};
+const STATES = {working: 'Working now', waiting: 'Waiting for helpers', done: 'Done', stopped: 'Stopped', failed: 'Failed', idle: 'Idle'};
 const PAGES = {roadmap: 'Roadmap', pull: 'Pull request'};
 const REST_MS = 250, FAILED_AFTER_MS = 30000;
 const kept = JSON.parse(localStorage.wall || '{}');
