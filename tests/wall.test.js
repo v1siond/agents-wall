@@ -162,6 +162,7 @@ describe('looking at every agent', () => {
     assert.deepEqual([found.trouble, cardsOf(found)], ['', ['t:one']]);
   });
 
+  // The first program gave the id of each model. We changed those to the names a person says, and nothing else in its answer.
   test('the answer is the same one the first program of the wall gave for the same agents, card for card', async t => {
     const {place, look} = begin(t, inventedWall);
     await look();
@@ -262,6 +263,28 @@ describe('one project at a time', () => {
     const {row, parent} = byId(of('bakery'))['t:miller'];
     assert.deepEqual([row, parent], ['t:miller', null]);
     assert.equal(byId(of('garden'))['t:digger'].row, 't:digger');
+  });
+});
+
+describe('the model of a card', () => {
+  test('a card has the model its agent runs on, by a name a person would say', async t => {
+    const {place, look} = begin(t);
+    const models = {digger: 'maker-spade-5-6', sower: 'maker-seed-5', baker: 'maker-oven-4-1-20260102', miller: 'maker-stone-5-20260102', raker: 'maker-rake-5-6[1m]', picker: 'gpx-5.5-fruit', carter: 'cart'};
+    Object.entries(models).forEach(([name, model]) => place.agent(name, {status: 'running', model}));
+    const {cards} = await look();
+    assert.deepEqual(Object.fromEntries(Object.entries(cards).map(([id, card]) => [id.slice(2), card.model])),
+      {digger: 'Spade 5.6', sower: 'Seed 5', baker: 'Oven 4.1', miller: 'Stone 5', raker: 'Rake 5.6', picker: 'Gpx 5.5 fruit', carter: 'Cart'});
+  });
+
+  test('the model is the one of the last answer, and it is empty when the thread gives none', async t => {
+    const {place, look} = begin(t), now = Date.now() / 1000;
+    const answer = (model, text) => ({type: 'assistant', timestamp: new Date(now * 1000).toISOString(), message: {model, content: [{type: 'text', text}]}});
+    place.agent('digger', {status: 'running'});
+    place.agent('sower', {status: 'running'});
+    place.write('digger', [answer('maker-spade-5-5', 'one'), answer('maker-spade-5-6', 'two')], now);
+    place.write('sower', [{type: 'user', timestamp: new Date(now * 1000).toISOString(), message: {content: 'Sow.'}}], now);
+    const {cards} = await look();
+    assert.deepEqual([cards['t:digger'].model, cards['t:sower'].model], ['Spade 5.6', '']);
   });
 });
 

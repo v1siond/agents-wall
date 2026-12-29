@@ -88,7 +88,6 @@ const ago = seconds => {
   return Math.floor(hours / 24) + ' days ago';
 };
 const clock = seconds => new Date(seconds * 1000).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
-const modelName = id => (id || '').replace(/^[a-z]+-(?=[a-z])/, '').replace(/-(\d+)-(\d+).*$/, ' $1.$2').replace(/^./, c => c.toUpperCase());
 const atWork = group => {
   const count = state => group.filter(agent => agent.state === state).length;
   return [count('working') && count('working') + ' working', count('waiting') && count('waiting') + ' waiting for helpers'].filter(Boolean).join(', ');
@@ -182,7 +181,8 @@ function fill(card, agent) {
   card.name.title = agent.opens ? 'Opens this thread in the chat app' : 'This agent has no thread in the chat app';
   card.name.disabled = !agent.opens;
   const state = make('b', '', STATES[agent.state]);
-  const rest = [data ? 'last wrote ' + ago(data.wrote || agent.active) : "we're reading its thread", data && modelName(data.model)].filter(Boolean).join(', ');
+  // The model goes before the time, because a small card cuts the end of this line.
+  const rest = data ? (data.model || 'model not known') + ', last wrote ' + ago(data.wrote || agent.active) : "we're reading its thread";
   if (card.line.textContent !== state.textContent + ', ' + rest) card.line.replaceChildren(state, ', ' + rest);
   card.article.classList.toggle('working', agent.state === 'working');
   if (!data || card.shown === data.changed) return;

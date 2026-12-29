@@ -184,7 +184,7 @@ export class Wall {
     const stream = this.streamOf(agent);
     if (!stream.refresh() && this.cards.has(key)) return;
     this.changed += 1;
-    this.cards.set(key, {changed: this.changed, model: stream.model, wrote: stream.active, entries: stream.entries});
+    this.cards.set(key, {changed: this.changed, model: sessions.modelName(stream.model), wrote: stream.active, entries: stream.entries});
   }
 
   openRows(rows) {
