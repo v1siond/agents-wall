@@ -637,11 +637,12 @@ describe('the server', () => {
   });
 
   test('a link that is new on the list works at once, and one that left it is closed again', async t => {
-    const {near, name, write, status, list} = await withLinks(t);
+    const {get, near, name, write, status, list} = await withLinks(t);
     write(near('look.css'));
     ['one.md', 'two.md'].forEach(file => write(near(file)));
     name(near('one.md'));
     assert.deepEqual([await status('/roadmap/one.md'), await status('/roadmap/two.md')], [200, 404]);
+    assert.equal((await get('/roadmap/one.md')).headers['cache-control'], 'no-store'); // or the browser would keep it open after it left the list
     name(near('two.md'));
     assert.deepEqual([await status('/roadmap/one.md'), await status('/roadmap/two.md')], [404, 200]);
     for (const broken of ['["' + near('two.md'), '{}', 'null', '"/"', '[1, null, {}, ["/"]]']) {
@@ -668,6 +669,12 @@ describe('the server', () => {
     for (const file of ['look.css', 'post-two/look.css', 'sheet/bed.png']) assert.equal(await status(`/roadmap/${file}`), 404, file);
     fs.symlinkSync(near('post'), near('way'));
     assert.equal(await status('/roadmap/way/look.css'), 404);
+    write(near('led/look.css'));
+    fs.symlinkSync(near('post/index.html'), near('led/index.html'));
+    name(near('led/index.html'));
+    assert.equal(await status('/roadmap/led/look.css'), 404);
+    name(near('post/index.html'), near('led/index.html'));
+    assert.equal(await status('/roadmap/post/look.css'), 200);
     fs.rmSync(near('post/index.html'));
     assert.equal(await status('/roadmap/post/look.css'), 404);
   });
