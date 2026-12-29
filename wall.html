@@ -334,9 +334,9 @@ function drawProjects() {
 
 function roadmapLink() {
   const link = make('a', 'roadmap', 'Roadmap');
-  link.href = '/roadmap';
+  link.href = '/roadmap' + (project ? '?' + new URLSearchParams({project}) : '');
   link.target = '_blank';
-  link.title = 'Opens the roadmap of all the companies in a new tab';
+  link.title = 'Opens the roadmap of this project in a new tab, or the one of all the companies when it has none';
   link.dataset.name = '/roadmap';
   return link;
 }

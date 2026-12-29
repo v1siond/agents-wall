@@ -361,17 +361,19 @@ describe('the settings', () => {
     process.env.WALL_ART = '/art';
     t.after(() => { delete process.env.WALL_ART; });
     assert.deepEqual(read(t, '{"sessions": "~/sessions", "chat_tool": "$HOME/tool", "pictures": ["$WALL_ART/a", "/b"]}'),
-      {sessions: `${os.homedir()}/sessions`, chatTool: `${os.homedir()}/tool`, pictures: ['/art/a', '/b'], tickets: [], pages: [], roadmaps: []});
+      {sessions: `${os.homedir()}/sessions`, chatTool: `${os.homedir()}/tool`, pictures: ['/art/a', '/b'], tickets: [], pages: [], roadmaps: [], projectRoadmaps: {}});
     const {tickets, pages} = read(t, '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "tickets": ["$WALL_ART/tickets"], "pages": ["~/pages"]}');
     assert.deepEqual([tickets, pages], [['/art/tickets'], [`${os.homedir()}/pages`]]);
     assert.deepEqual(read(t, '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": ["$WALL_ART/roadmap"]}').roadmaps, ['/art/roadmap']);
+    assert.deepEqual(read(t, '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "project_roadmaps": {"garden": "$WALL_ART/garden/index.html"}}').projectRoadmaps, {garden: '/art/garden/index.html'});
   });
 
   test("we say it in words when the file is missing or a folder isn't in it", t => {
     for (const text of [null, '{', '[]', '{"sessions": "/a", "chat_tool": "/b"}', '{"sessions": 1, "chat_tool": "/b", "pictures": []}',
       '{"sessions": "/a", "chat_tool": "/b", "pictures": "/c"}',
       '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "tickets": "/c"}', '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "pages": [1]}',
-      '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": "/c"}', '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": [1]}']) {
+      '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": "/c"}', '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": [1]}',
+      ...['["/c"]', '"/c"', 'null', '{"garden": 1}'].map(given => `{"sessions": "/a", "chat_tool": "/b", "pictures": [], "project_roadmaps": ${given}}`)]) {
       assert.throws(() => read(t, text), /settings\.json/, String(text));
     }
   });
@@ -513,6 +515,141 @@ describe('the server', () => {
       assert.equal(location, address);
       assert.equal((await get(location)).status, 200);
     }
+  });
+
+  test('the roadmap of a project opens first when it has one, and the central page opens for every other project', async t => {
+    const {place, made, get} = await withRoadmap(t), leads = async project => (await get(`/roadmap${project}`)).headers.location;
+    made.projectRoadmaps = {garden: path.join(place.pages, 'garden/plans/index.html'), 'the bakery & co': path.join(place.pages, 'garden/plans/the beds/index.html'),
+      mill: path.join(place.pages, 'garden/plans/not-there-yet.html')};
+    assert.equal(await leads('?project=garden'), '/roadmap/garden/plans/index.html');
+    assert.equal(await leads('?project=the%20bakery%20%26%20co'), '/roadmap/garden/plans/the%20beds/index.html');
+    for (const project of ['', '?project=', '?project=mill', '?project=farm', '?project=constructor', '?project=__proto__']) assert.equal(await leads(project), '/roadmap/all/index.html', project);
+  });
+
+  test("a project's roadmap passes the same check as every other page", async t => {
+    const {place, made, get, page} = await withRoadmap(t), outside = path.join(place.root, 'outside.html'), link = path.join(place.pages, 'garden/plans/link.html');
+    fs.writeFileSync(outside, 'outside');
+    fs.symlinkSync(outside, link);
+    page('garden/index.html', 'in a folder that is not listed');
+    page('garden/plans/token.html', 'a secret name');
+    for (const own of [outside, link, path.join(place.pages, 'garden/index.html'), path.join(place.pages, 'garden/plans/token.html'), path.join(place.pages, 'garden/plans')]) {
+      made.projectRoadmaps = {garden: own};
+      assert.equal((await get('/roadmap?project=garden')).headers.location, '/roadmap/all/index.html', own);
+    }
+    const own = path.join(place.pages, 'garden/plans/index.html');
+    assert.equal((await get(`/roadmap?project=${encodeURIComponent(own)}`)).headers.location, '/roadmap/all/index.html');
+    made.projectRoadmaps = {garden: own};
+    assert.equal((await get('/roadmap?project=garden')).headers.location, '/roadmap/garden/plans/index.html');
+  });
+
+  test('the page knows about a roadmap of its project when there is no central page', async t => {
+    const {place, made, get} = await withRoadmap(t), has = project => made.snapshot(0, made.started, project).roadmap;
+    place.project('bakery');
+    place.agent('digger', {status: 'running'});
+    place.agent('baker', {status: 'running', project: 'bakery'});
+    await made.lookSafely();
+    fs.rmSync(path.join(place.pages, 'all'), {recursive: true});
+    made.projectRoadmaps = {garden: path.join(place.pages, 'garden/plans/index.html')};
+    assert.deepEqual([has('garden'), has('bakery')], [true, false]);
+    assert.deepEqual([(await get('/roadmap?project=garden')).status, (await get('/roadmap?project=bakery')).status], [302, 404]);
+  });
+
+  // The films are in the folder of the drawings, and the roadmap's folder leads there by a link.
+  async function withFilms(t) {
+    const served = await withRoadmap(t), {place} = served;
+    fs.mkdirSync(path.join(place.art, 'films'));
+    fs.symlinkSync(path.join(place.art, 'films'), path.join(place.pages, 'the films'));
+    const art = (name, text) => fs.writeFileSync(path.join(place.art, 'films', name), text);
+    art('dig.mp4', '0123456789');
+    art('bed 4.PNG', 'a drawing');
+    return {...served, art};
+  }
+
+  test("a roadmap's film and drawing open when they are in a folder the cards may show", async t => {
+    const {get} = await withFilms(t), film = await get('/roadmap/the%20films/dig.mp4'), drawing = await get('/roadmap/the%20films/bed%204.PNG');
+    assert.deepEqual([film.status, film.headers['content-type'], film.headers['accept-ranges'], film.body], [200, 'video/mp4', 'bytes', '0123456789']);
+    assert.deepEqual([drawing.status, drawing.headers['content-type'], drawing.body], [200, 'image/png', 'a drawing']);
+  });
+
+  test("a roadmap's film gives the part the browser asks for, so it can be played from any place", async t => {
+    const {get} = await withFilms(t), part = async Range => {
+      const {status, headers, body} = await get('/roadmap/the%20films/dig.mp4', {Range});
+      return [status, headers['content-range'], body];
+    };
+    assert.deepEqual(await part('bytes=2-5'), [206, 'bytes 2-5/10', '2345']);
+    assert.deepEqual(await part('bytes=7-'), [206, 'bytes 7-9/10', '789']);
+    assert.deepEqual(await part('bytes=2-999'), [206, 'bytes 2-9/10', '23456789']);
+    for (const beyond of ['bytes=20-', 'bytes=10-', 'bytes=5-2']) assert.equal((await part(beyond))[0], 416, beyond);
+    for (const other of ['bytes=-3', 'bytes=0-1,4-5', 'bytes=x']) assert.deepEqual(await part(other), [200, undefined, '0123456789'], other);
+  });
+
+  test('nothing else opens beside a film, and no film opens from a folder the cards may not show', async t => {
+    const {place, get, page, art} = await withFilms(t), outside = path.join(place.root, 'outside.mp4');
+    ['notes.md', 'table.csv', 'page.html', 'plain'].forEach(name => art(name, 'closed'));
+    fs.mkdirSync(path.join(place.art, 'films', 'secrets'));
+    art('secrets/dig.mp4', 'closed');
+    fs.writeFileSync(outside, 'closed');
+    fs.symlinkSync(outside, path.join(place.art, 'films', 'link.mp4'));
+    fs.symlinkSync(path.join(place.art, 'films', 'notes.md'), path.join(place.art, 'films', 'notes.mp4'));
+    fs.symlinkSync(path.join(place.art, 'films', 'secrets', 'dig.mp4'), path.join(place.art, 'films', 'plain.mp4'));
+    fs.symlinkSync(path.join(place.art, 'films', 'dig.mp4'), path.join(place.art, 'films', 'token.mp4'));
+    page('garden/plans/own.mp4', 'closed');
+    for (const name of ['the%20films/notes.md', 'the%20films/table.csv', 'the%20films/page.html', 'the%20films/plain', 'the%20films', 'the%20films/', 'the%20films/secrets/dig.mp4', 'the%20films/link.mp4', 'the%20films/notes.mp4', 'the%20films/plain.mp4', 'the%20films/token.mp4',
+      'the%20films/gone.mp4', 'garden/plans/own.mp4', '..%2foutside.mp4', encodeURIComponent(outside), 'the%20films/dig.mp4%00']) {
+      const {status, body} = await get(`/roadmap/${name}`);
+      assert.equal(status, 404, name);
+      assert.ok(!body.includes('closed'), name);
+    }
+    assert.equal((await get('/roadmap/the%20films/dig.mp4')).status, 200);
+  });
+
+  test("a link that climbs out of the roadmaps asks for a film by its full path, and the cards' check decides", async t => {
+    const {place, get, post, art} = await withFilms(t), outside = path.join(place.root, 'outside.mp4'), films = path.join(place.art, 'films');
+    fs.writeFileSync(outside, 'closed');
+    ['notes.md', 'page.html'].forEach(name => art(name, 'closed'));
+    fs.symlinkSync(outside, path.join(films, 'link.mp4'));
+    const film = await get(path.join(films, 'dig.mp4'), {Range: 'bytes=2-5'}), drawing = await get(`${films}/bed%204.PNG`);
+    assert.deepEqual([film.status, film.headers['content-type'], film.body, drawing.status, drawing.body], [206, 'video/mp4', '2345', 200, 'a drawing']);
+    for (const file of [outside, films, ...['notes.md', 'page.html', 'link.mp4', 'gone.mp4', 'dig.mp4%00', '%E0%A4%A'].map(name => `${films}/${name}`)]) assert.equal((await get(file)).status, 404, file);
+    assert.equal((await post(path.join(films, 'dig.mp4'))).status, 404);
+  });
+
+  test('an address with thousands of folders costs no more than any other', async t => {
+    const {place, get} = await withFilms(t), looks = t.mock.method(fs, 'realpathSync'), long = 'a/'.repeat(3000) + 'x.mp4';
+    for (const address of [`/roadmap/${long}`, `/${long}`, `/file?path=${place.art}/${long}`]) {
+      const before = looks.mock.callCount();
+      assert.ok([403, 404].includes((await get(address)).status));
+      assert.ok(looks.mock.callCount() - before < 10, address.slice(0, 20));
+    }
+  });
+
+  test('a film is found without going through the folders of the roadmaps', async t => {
+    const {get} = await withFilms(t), listing = t.mock.method(fs, 'readdirSync');
+    assert.equal((await get('/roadmap/the%20films/dig.mp4')).status, 200);
+    assert.equal(listing.mock.callCount(), 0);
+  });
+
+  test('the roadmap of a project opens at its real place when the settings lead there by a link', async t => {
+    const {place, made, get} = await withRoadmap(t), way = name => path.join(place.root, name), leads = async () => {
+      const {location} = (await get('/roadmap?project=garden')).headers;
+      return [location, (await get(location)).status];
+    };
+    fs.symlinkSync(path.join(place.pages, 'garden/plans'), way('plans of the garden'));
+    fs.symlinkSync(path.join(place.pages, 'garden/plans/the beds'), path.join(place.pages, 'garden/plans/way'));
+    made.projectRoadmaps = {garden: path.join(way('plans of the garden'), 'index.html')};
+    assert.deepEqual(await leads(), ['/roadmap/garden/plans/index.html', 200]);
+    made.projectRoadmaps = {garden: path.join(place.pages, 'garden/plans/way/index.html')};
+    assert.deepEqual(await leads(), ['/roadmap/garden/plans/the%20beds/index.html', 200]);
+    fs.mkdirSync(way('far beds'));
+    fs.writeFileSync(path.join(way('far beds'), 'index.html'), 'far');
+    fs.symlinkSync(way('far beds'), path.join(place.pages, 'near beds'));
+    made.roadmaps = ['all', 'near beds'].map(name => path.join(place.pages, name));
+    made.projectRoadmaps = {garden: path.join(way('far beds'), 'index.html')};
+    assert.deepEqual(await leads(), ['/roadmap/near%20beds/index.html', 200]);
+    fs.symlinkSync(place.pages, way('pages by a link'));
+    made.roadmaps = ['all', 'garden/plans'].map(name => path.join(way('pages by a link'), name));
+    made.projectRoadmaps = {garden: path.join(place.pages, 'garden/plans/index.html')};
+    assert.deepEqual(await leads(), ['/roadmap/garden/plans/index.html', 200]);
   });
 
   test('a page is given as it is now, and nothing in it is changed', async t => {

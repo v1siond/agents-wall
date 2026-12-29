@@ -14,12 +14,20 @@ export function pageOf(folders, name) {
   return page ? pictures.allowed(page, pictures.realRoots(folders), PAGE_KINDS) : '';
 }
 
-// Gives the name of the page that opens first, or nothing when it isn't there. Its place comes from the settings, so we don't need to
-// list the folders for it. The wall asks this at every look.
-export function firstPage(folders) {
+// Gives the file of a picture or a film that a page links to, or nothing when the cards may not show it either. `shown` has the
+// folders of the cards. Those files are too many to list at every request, so here only the check of the cards decides.
+export const drawingOf = (folders, name, shown) => pictures.allowed(path.join(sharedFolder(folders), name), shown);
+
+// Gives the name of the page that opens first, or nothing when there's none. That's the project's own page when it has one that we
+// may serve, and the central page when it doesn't. Their places come from the settings, so we don't need to list the folders for them.
+// The wall asks this at every look.
+export function firstPage(folders, own = '') {
   if (!folders.length) return '';
-  const page = path.join(folders[0], FIRST);
-  return pictures.allowed(page, pictures.realRoots(folders), PAGE_KINDS) && path.relative(sharedFolder(folders), page);
+  const roots = pictures.realRoots(folders), page = [own, path.join(folders[0], FIRST)].map(place => pictures.allowed(place, roots, PAGE_KINDS)).find(Boolean);
+  if (!page) return '';
+  // The settings can lead to a page by a link. Its name comes from the listed folder that really has it.
+  const listed = roots.findIndex(root => !path.relative(root, page).startsWith('..'));
+  return path.relative(sharedFolder(folders), path.join(folders[listed], path.relative(roots[listed], page)));
 }
 
 function sharedFolder(folders) {
