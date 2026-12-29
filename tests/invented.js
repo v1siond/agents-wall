@@ -10,14 +10,21 @@ export const TABLES = `
   create table orchestration_v2_projection_subagents (subagent_id text, child_thread_id text, status text);
   create table orchestration_v2_projection_runs (thread_id text, ordinal integer, status text);`;
 
+// A ticket as the owners write it, one line per field.
+export const ticketText = ({entry, thread = entry, state = 'in progress', roadmap = 'none', ...rest}) =>
+  Object.entries({entry, owner: 'the gardener', thread, state, changed: '2 Jan 10:00', 'shows the work': 'none', roadmap, 'pull request': 'none', note: 'the soil is wet', ...rest})
+    .map(([field, value]) => `${field}: ${value}\n`).join('');
+
 export class Place {
   constructor(root) {
     this.root = root;
     this.sessions = path.join(root, 'sessions');
     this.tool = path.join(root, 'tool');
     this.art = path.join(root, 'art');
+    this.tickets = path.join(root, 'tickets');
+    this.pages = path.join(root, 'pages');
     this.names = path.join(root, 'names.tsv');
-    [this.sessions, this.tool, this.art].forEach(folder => fs.mkdirSync(folder));
+    [this.sessions, this.tool, this.art, this.tickets, this.pages].forEach(folder => fs.mkdirSync(folder));
     fs.writeFileSync(path.join(this.tool, 'environment-id'), 'env\n');
     this.database = new DatabaseSync(path.join(this.tool, 'statev2.sqlite'));
     this.database.exec(TABLES);
@@ -40,6 +47,10 @@ export class Place {
     const when = Math.floor(Date.now() / 1000) - age, timestamp = new Date(when * 1000).toISOString();
     this.write(name, [{type: 'user', timestamp, message: {content: `Task of ${name}. Go.`}},
       {message: {model: 'm', content: [{type: 'text', text}]}, type: 'assistant', timestamp}], when, folder);
+  }
+
+  ticket(name, given) {
+    fs.writeFileSync(path.join(this.tickets, `${name}.md`), ticketText(given));
   }
 
   write(name, lines, when, folder) {
@@ -96,7 +107,8 @@ export function inventedWall(root) {
 
 // Gives the answer without anything that depends on the hour, on the order of a folder or on the length of its name.
 export function comparable({trouble, unread, every, agents, cards}) {
-  const plainAgents = agents.sort((a, b) => (a.id < b.id ? -1 : 1));
+  // The first program knew no tickets.
+  const plainAgents = agents.map(({ticket, ...agent}) => agent).sort((a, b) => (a.id < b.id ? -1 : 1));
   const plainCards = Object.fromEntries(Object.entries(cards).sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([id, {model, wrote, entries}]) => [id, {model, wrote, entries: entries.map(({id: place, ...entry}) => entry)}]));
   return {trouble, unread, every, agents: plainAgents, cards: plainCards};

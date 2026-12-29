@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 import * as pictures from './pictures.js';
 import * as sessions from './sessions.js';
 import * as threads from './threads.js';
+import * as tickets from './tickets.js';
 import * as windows from './windows.js';
 
 const HERE = import.meta.dirname;
@@ -30,11 +31,17 @@ const seconds = () => Date.now() / 1000;
 export function readSettings(file) {
   try {
     const given = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (!Array.isArray(given.pictures)) throw new TypeError('pictures must be a list of folders');
-    return {sessions: folder(given.sessions), chatTool: folder(given.chat_tool), pictures: given.pictures.map(folder)};
+    const {tickets: ticketFolders = [], pages = []} = given; // a wall with no tickets doesn't need to name them
+    return {sessions: folder(given.sessions), chatTool: folder(given.chat_tool), pictures: foldersOf(given.pictures, 'pictures'),
+      tickets: foldersOf(ticketFolders, 'tickets'), pages: foldersOf(pages, 'pages')};
   } catch (error) {
     throw new Error(`We can't read the folders from ${file} (${error.message}). The README shows what to write in it.`);
   }
+}
+
+function foldersOf(given, name) {
+  if (!Array.isArray(given)) throw new TypeError(`${name} must be a list of folders`);
+  return given.map(folder);
 }
 
 function folder(name) {
@@ -45,7 +52,7 @@ function folder(name) {
 // Holds what we know about every agent. One loop keeps it up to date, so the page gets its answer without waiting for us to read a file.
 export class Wall {
   constructor(settings, names) {
-    Object.assign(this, {sessionFiles: settings.sessions, chatTool: settings.chatTool, names});
+    Object.assign(this, {sessionFiles: settings.sessions, chatTool: settings.chatTool, tickets: settings.tickets, pages: settings.pages, names});
     this.find = pictures.findIn(settings.pictures);
     this.started = Math.floor(seconds());
     this.environment = fs.readFileSync(path.join(this.chatTool, 'environment-id'), 'utf8').trim();
@@ -119,12 +126,14 @@ export class Wall {
     const all = [...agents.values()];
     const owners = all.filter(agent => !agent.thread).map(agent => [agent.id, ownerOf(agent.path, bySession)]);
     const above = new Map([...owners, ...threads.placed(found, agents.keys())]);
+    const ticketOf = tickets.readTickets(this.tickets, this.pages);
     const states = threads.withWaiting(new Map([...owners, ...threads.parentOf(found)]), new Map(all.map(agent => [agent.id, stateOf(agent)])));
     for (const agent of all) {
       const parent = agents.get(above.get(agent.id));
       agent.parent = parent?.project === agent.project ? parent.id : null; // the card of another project is not on this one's page
       agent.state = states.get(agent.id);
       agent.name = agent.hand || this.nameOf(agent);
+      agent.ticket = agent.thread ? ticketOf(agent.thread.title) : null;
       agent.link = agent.thread ? threads.link(this.environment, agent.id) : '';
     }
     for (const agent of all) agent.row = topOf(agents, agent);
@@ -136,6 +145,12 @@ export class Wall {
     const {found, bySession, folders} = this.known;
     const thread = found.get(key) ?? found.get(ownerOf(file, bySession));
     return thread ? thread.project : folders.get(path.relative(this.sessionFiles, file).split(path.sep)[0]);
+  }
+
+  // `what` is the ticket itself, its roadmap or its pull request.
+  pageOf(key, what) {
+    const opens = this.agents.get(key)?.ticket?.opens ?? {};
+    return Object.hasOwn(opens, what) ? opens[what] : '';
   }
 
   linkOf(key) { return this.agents.get(key)?.link ?? ''; }
@@ -182,13 +197,16 @@ export class Wall {
   snapshot(since, started, asked = '') {
     const from = started === this.started ? since : 0;
     const all = [...this.agents.values()], project = chosenProject(all, asked);
-    const agents = all.filter(agent => agent.project === project).map(({id, name, parent, row, state, link, active, thread}) =>
-      ({id, name, parent, row, state, opens: Boolean(link), active: Math.floor(active), started: thread ? thread.started : ''}));
+    const agents = all.filter(agent => agent.project === project).map(({id, name, parent, row, state, link, active, thread, ticket}) =>
+      ({id, name, parent, row, state, ticket: shortTicket(ticket), opens: Boolean(link), active: Math.floor(active), started: thread ? thread.started : ''}));
     const cards = Object.fromEntries([...this.cards].filter(([id, card]) => card.changed > from && this.agents.get(id)?.project === project));
     return {now: Math.floor(seconds()), started: this.started, changed: this.changed, unread: this.unread, trouble: this.trouble,
       every: PAGE_EVERY_SECONDS, project, projects: projectsOf(all), agents, cards};
   }
 }
+
+// The page only learns which of the pages there are. Where they are stays here.
+const shortTicket = ticket => ticket && {name: ticket.name, state: ticket.state, roadmap: Boolean(ticket.opens.roadmap), pull: Boolean(ticket.opens.pull)};
 
 // Each project has a folder of its own, with a file per session and a folder per session that started helpers.
 function sessionFiles(top) {
@@ -255,7 +273,7 @@ export const asJson = found => Buffer.from(JSON.stringify(found, (_, value) => (
 
 const number = (asked, name) => (/^\d+$/.test(asked.get(name) ?? '') ? Number(asked.get(name)) : 0);
 
-export function makeServer(wall, folders, handOver = windows.handOver) {
+export function makeServer(wall, folders, handOver = windows.handOver, openPage = windows.openPage) {
   const roots = pictures.realRoots(folders);
   const askedFile = asked => pictures.servable(asked.get('path') ?? '', roots);
 
@@ -271,15 +289,17 @@ export function makeServer(wall, folders, handOver = windows.handOver) {
     },
     '/file': (asked, reply, range) => giveFile(askedFile(asked), reply, RANGE.exec(range ?? '')),
   };
+  const opening = async (reply, page, giveTo, missing) => {
+    if (!page) return refuse(reply, 403, missing);
+    const fault = await giveTo(page);
+    if (fault) return refuse(reply, 502, fault);
+    answer(reply, 200, Buffer.from('It is opening.\n'), 'text/plain; charset=utf-8');
+  };
+  // The request only names an agent of the wall, and one word for a page of its ticket. The link, the path and the address are
+  // ours, so no text from the request reaches Windows.
   const actions = {
-    // The request only says which agent of the wall to open. We make the link ourselves, so no text from the request reaches Windows.
-    '/open': async (asked, reply) => {
-      const link = wall.linkOf(asked.get('id') ?? '');
-      if (!link) return refuse(reply, 403, "We don't have that thread on the wall.");
-      const fault = await handOver(link);
-      if (fault) return refuse(reply, 502, fault);
-      answer(reply, 200, Buffer.from('The thread is opening.\n'), 'text/plain; charset=utf-8');
-    },
+    '/open': (asked, reply) => opening(reply, wall.linkOf(asked.get('id') ?? ''), handOver, "We don't have that thread on the wall."),
+    '/ticket': (asked, reply) => opening(reply, wall.pageOf(asked.get('id') ?? '', asked.get('what') ?? ''), openPage, "The ticket of this card doesn't have that page."),
   };
   const methods = {GET: pages, POST: actions};
 

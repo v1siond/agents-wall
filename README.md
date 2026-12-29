@@ -6,6 +6,8 @@ A card shows the last things its agent wrote and the pictures and films it made 
 
 The wall shows one project at a time. The row at the top has every project of the chat app that has agents. It says how many are at work in each, and one click changes to it. Each project has its own address, such as http://127.0.0.1:8790/?project=garden, so you can keep one per project. When you open the wall with no project in the address, it shows the last one you opened.
 
+Under its name, each card shows the ticket of its thread. You see the ticket's name, how far it is, and a link to its roadmap and to its pull request when it has them. One click opens each of them in Brave on Windows. A card whose thread has no ticket says "no ticket".
+
 ## Before the first start
 
 The wall runs on Linux inside Windows. It needs Node 24.2 or newer and nothing from npm. We make the small pictures with ImageMagick (`convert`) and `ffmpeg`, so you need both.
@@ -16,11 +18,25 @@ You have to tell it where your folders are. Write them in a file called `setting
 {
   "sessions": "~/path/to/the/session/files",
   "chat_tool": "~/path/to/the/data/of/the/chat/app",
-  "pictures": ["~/work/drawings", "$HOME/work/films"]
+  "pictures": ["~/work/drawings", "$HOME/work/films"],
+  "tickets": ["~/work/tickets"],
+  "pages": ["~/work/roadmaps"]
 }
 ```
 
 `sessions` is the folder that has a folder for each project. The agents write their session files in those, one `.jsonl` file per session. Give the folder above the projects, because the wall stays empty with the folder of only one. `chat_tool` is the data folder of the chat app. We take the projects from it, and the title and the state of each thread. The wall only reads those two. It shows pictures and films only from the folders under `pictures`.
+
+`tickets` has the folders where your tickets are, and you can leave it out if you have none. A ticket is a small `.md` or `.txt` file with one line per field, and the wall reads these five:
+
+```
+entry: Dig bed 4
+thread: Dig bed 4
+state: in progress
+roadmap: /home/ana/work/roadmaps/garden.html
+pull request: none
+```
+
+`thread` is the title of the thread in the chat app, and it has to be the same, word for word. `state` is one of not started, in progress, ready for review, ready to deploy and completed. A roadmap only opens when it's a page inside the folders of `tickets` or `pages`. A pull request has to be a plain `https` address.
 
 If you want to give an agent a name of your own, write its thread id, a tab and the name on one line of `names.tsv`. Git leaves that file out too.
 
