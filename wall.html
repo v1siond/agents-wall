@@ -145,7 +145,7 @@ function grow(card) {
   if (grown) shrink(grown);
   grown = card;
   const place = card.slot.getBoundingClientRect(), page = document.documentElement;
-  const top = document.querySelector('nav').offsetHeight + 8;
+  const top = document.querySelector('nav').getBoundingClientRect().bottom + 8; // the row of projects above the bar scrolls away
   const width = Math.min(680, page.clientWidth - 24), height = Math.min(640, innerHeight - top - 12);
   const left = Math.max(12, Math.min(place.left + place.width / 2 - width / 2, page.clientWidth - width - 12));
   const down = Math.max(top, Math.min(place.top + place.height / 2 - height / 2, innerHeight - height - 12));
