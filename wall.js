@@ -303,6 +303,14 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
   const roots = pictures.realRoots(folders);
   const askedFile = asked => pictures.servable(asked.get('path') ?? '', roots);
 
+  // A link that climbs out of the roadmaps loses its dots at the top of the site, so it asks for a full path on the disk. The check of the
+  // cards decides here too.
+  const byFullPath = (address, reply, range) => {
+    const drawing = pictures.allowed(wordsOf(address), roots);
+    if (!drawing) return refuse(reply, 404, "There's no page at this address.");
+    giveFile(drawing, reply, RANGE.exec(range ?? ''));
+  };
+
   const pages = {
     '/': (asked, reply) => answer(reply, 200, fs.readFileSync(path.join(HERE, 'wall.html')), 'text/html; charset=utf-8'),
     '/cards.json': (asked, reply) => {
@@ -320,11 +328,12 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
       reply.end();
     },
     [ROADMAP]: (asked, reply, range, address) => {
-      const name = wordsOf(address.slice(ROADMAP.length)), page = roadmaps.pageOf(wall.roadmaps, name);
-      if (page) return answer(reply, 200, fs.readFileSync(page), 'text/html; charset=utf-8', 'no-store', ROADMAP_POLICY);
-      const drawing = roadmaps.drawingOf(wall.roadmaps, name, roots);
-      if (!drawing) return refuse(reply, 404, "The wall doesn't open this file. It only opens the roadmap's own pages, and the pictures and films the cards may show.");
-      giveFile(drawing, reply, RANGE.exec(range ?? ''));
+      // A film is asked for in many parts, so we look for it before we list the pages.
+      const name = wordsOf(address.slice(ROADMAP.length)), drawing = roadmaps.drawingOf(wall.roadmaps, name, roots);
+      if (drawing) return giveFile(drawing, reply, RANGE.exec(range ?? ''));
+      const page = roadmaps.pageOf(wall.roadmaps, name);
+      if (!page) return refuse(reply, 404, "The wall doesn't open this file. It only opens the roadmap's own pages, and the pictures and films the cards may show.");
+      answer(reply, 200, fs.readFileSync(page), 'text/html; charset=utf-8', 'no-store', ROADMAP_POLICY);
     },
     '/file': (asked, reply, range) => giveFile(askedFile(asked), reply, RANGE.exec(range ?? '')),
   };
@@ -351,8 +360,8 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
     if (!own.includes(request.headers.host)) return refuse(reply, 403, 'This page only opens on this machine.');
     const [, address, query] = /^([^?#]*)\??([^#]*)/.exec(request.url);
     const route = address.startsWith(ROADMAP) ? ROADMAP : address;
-    if (!Object.hasOwn(routes, route)) return refuse(reply, 404, "There's no page at this address.");
     try {
+      if (!Object.hasOwn(routes, route)) return byFullPath(routes === pages ? address : '', reply, request.headers.range);
       await routes[route](new URLSearchParams(query), reply, request.headers.range, address);
     } catch (error) {
       if (reply.headersSent) return reply.destroy();
