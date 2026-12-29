@@ -614,8 +614,13 @@ describe('the server', () => {
       fs.writeFileSync(file, text);
     };
     const name = (...files) => fs.writeFileSync(list, JSON.stringify(files));
-    const status = async address => (await served.get(address)).status;
-    return {...served, far, name, write, status, list, near: file => path.join(place.pages, file)};
+    const status = async address => (await get(address)).status;
+    // A listed page is sent on to an address with a word that only the wall knows, and a browser follows.
+    const get = async (address, headers) => {
+      const first = await served.get(address, headers);
+      return first.status === 302 ? served.get(first.headers.location, headers) : first;
+    };
+    return {...served, get, plainly: served.get, far, name, write, status, list, near: file => path.join(place.pages, file)};
   }
 
   test('a listed file opens whatever its kind, by its place beside the roadmaps or by its full path when it is outside', async t => {
@@ -723,9 +728,46 @@ describe('the server', () => {
     // A browser won't play a film that is alone in the sandbox, and a film or a photo can't hold a script.
     ['post/dig.mp4', 'post/dig.webm', 'post/bed.png'].forEach(file => write(near(file)));
     for (const file of ['dig.mp4', 'dig.webm', 'bed.png']) assert.ok(!(await get(`/roadmap/post/${file}`)).headers['content-security-policy'].includes('sandbox'), file);
-    ['post/grow.js', 'post/grow.mjs'].forEach(file => write(near(file)));
-    for (const file of ['hand.ttf', 'grow.js', 'grow.mjs']) assert.equal((await get(`/roadmap/post/${file}`)).headers['access-control-allow-origin'], '*', file);
-    for (const file of ['plan.md', 'index.html', 'bed.png']) assert.equal((await get(`/roadmap/post/${file}`)).headers['access-control-allow-origin'], undefined, file);
+  });
+
+  test("a page's own scripts and fonts load, and another website can't use them", async t => {
+    const {plainly, far, near, name, write} = await withLinks(t), files = ['index.html', 'grow.js', 'grow.mjs', 'hand.ttf', 'plan.md', 'bed.png'];
+    files.forEach(file => { write(near(`post/${file}`)); write(path.join(far, 'post', file)); });
+    name(near('post/index.html'), path.join(far, 'post/index.html'), near('garden/plans/index.html'), near('post/grow.js'), near('post/plan.md'));
+    const rules = async address => { const {status, headers} = await plainly(address); return [status, headers['access-control-allow-origin'], headers['cross-origin-resource-policy']]; };
+    for (const start of ['/roadmap/post', `${far}/post`]) {
+      const {status, headers: {location}} = await plainly(`${start}/index.html`), beside = file => new URL(file, `http://wall${location}`).pathname;
+      assert.equal(status, 302);
+      assert.match(location, /^\/~[0-9a-f]{32}\//);
+      assert.ok(location.endsWith(`${start}/index.html`));
+      assert.equal((await plainly(location)).body, 'closed');
+      for (const file of ['grow.js', 'grow.mjs', 'hand.ttf']) assert.deepEqual(await rules(beside(file)), [200, '*', undefined], file);
+      assert.deepEqual(await rules(beside('bed.png')), [200, undefined, undefined]);
+      // Without the word, a browser gives a script to nobody, and a font only by itself.
+      for (const file of ['grow.js', 'grow.mjs']) assert.deepEqual(await rules(`${start}/${file}`), [200, undefined, 'same-origin'], file);
+      assert.deepEqual(await rules(`${start}/hand.ttf`), [200, undefined, undefined]);
+    }
+    assert.match((await plainly('/roadmap/garden/plans/index.html')).headers.location, /^\/~[0-9a-f]{32}\/roadmap\/garden\/plans\/index\.html$/);
+    assert.deepEqual(await rules('/roadmap/post/plan.md'), [200, undefined, undefined]);
+  });
+
+  test('an address with an old word leads to the page all the same, and never to another website', async t => {
+    const {get, plainly, post, near, name, write, status} = await withLinks(t), old = `/~${'0'.repeat(32)}`;
+    write(near('post/index.html'), 'open');
+    write(near('post/grow.js'));
+    name(near('post/index.html'));
+    assert.equal((await plainly(`${old}/roadmap/post/index.html?tab=2`)).headers.location, '/roadmap/post/index.html?tab=2');
+    assert.match((await plainly('/roadmap/post/index.html?tab=2')).headers.location, /^\/~[0-9a-f]{32}\/roadmap\/post\/index\.html\?tab=2$/);
+    assert.equal((await plainly(`${old}/roadmap/post/grow.js`)).headers['access-control-allow-origin'], undefined);
+    for (const address of [`${old}//far.example/`, `${old}/\\far.example/`, old, `${old}/`, '/~/roadmap/post/index.html']) {
+      const {status: answer, headers} = await plainly(address);
+      assert.ok(answer === 404 || headers.location === '/', address);
+    }
+    const {location} = (await plainly('/roadmap/post/index.html')).headers, word = location.slice(0, 34);
+    assert.equal((await post(`${word}/open?id=t:digger`)).status, 404);
+    assert.equal(await status(`${word}/roadmap/post/gone.js`), 404);
+    assert.equal((await plainly(`${word}/roadmap/all/index.html`)).status, 200);
+    assert.notEqual((await get(`${word}/cards.json`)).status, 200);
   });
 
   test("a link that climbs out of the roadmaps asks for a film by its full path, and the cards' check decides", async t => {

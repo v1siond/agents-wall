@@ -17,8 +17,11 @@ export const kindOf = file => KINDS[path.extname(file).toLowerCase()] ?? DOWNLOA
 // Everything else could hold a script, or be read as one. A browser won't play a film that's alone in a sandbox.
 export const isOnlySeen = kind => kind.startsWith('video/') || Object.values(pictures.KINDS).includes(kind);
 
+export const isPage = kind => Object.values(PAGE_KINDS).includes(kind);
+export const isScript = kind => kind.startsWith('text/javascript');
+
 // A page in the sandbox has no site of its own, so a browser only gives it a font or a module script that says anyone may use it.
-export const isForAnyone = kind => kind.startsWith('font/') || kind.startsWith('text/javascript');
+export const needsLeave = kind => isScript(kind) || kind.startsWith('font/');
 
 // Gives the real file when it's on the list, or when it's a part of a listed page. Both the path that was asked for and the place it
 // leads to have to be allowed, so a link in one of those folders can't open anything else.
