@@ -36,6 +36,9 @@ article.working{border-color:#5cc489}article.fresh{animation:fresh 2.5s}
 .head button,.head b{color:#fff;font-weight:bold;text-decoration:none;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
 .head small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
 .head small b{display:inline!important;font-size:inherit!important}.working .head small b{color:#6fdc9d}
+.ticket{flex:none;padding:0 9px 5px;background:#1b1b1b;font-size:12px;color:#bbb;display:flex;flex-wrap:wrap;gap:0 10px}
+.ticket button{all:unset;box-sizing:border-box;cursor:pointer;color:#9ecbff;text-decoration:underline;padding:4px 0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ticket button:first-child{width:100%}.ticket button:focus-visible{outline:3px solid #ffb454;outline-offset:-3px}.ticket span{padding:4px 0}
 .stream{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column-reverse;font-size:12px;line-height:1.35}
 .entries{padding:6px 9px}
 .entry{margin-top:7px;overflow-wrap:anywhere}.entry p{margin:0;white-space:pre-wrap}.entry small{font-size:inherit}
@@ -45,7 +48,7 @@ article.working{border-color:#5cc489}article.fresh{animation:fresh 2.5s}
 .shots a{position:relative;color:#fff}.shots span{position:absolute;left:4px;bottom:4px;background:#000c;padding:2px 6px;border-radius:4px;font-size:12px}
 .big article{z-index:4;border-width:2px;box-shadow:0 12px 50px #000}
 .big .stream{font-size:15px;line-height:1.5;overflow:auto;overscroll-behavior:contain}.big .entries{padding:10px 16px}
-.big .head button,.big .head b{font-size:17px;white-space:normal}.big .head small{font-size:14px}
+.big .head button,.big .head b{font-size:17px;white-space:normal}.big .head small,.big .ticket{font-size:14px}.big .ticket button{white-space:normal}
 .big .entry{margin-top:14px}.big .when{display:block}
 .big .shots img{height:auto;max-height:300px}
 @media (prefers-reduced-motion:reduce){article{transition:none}article.fresh{animation:none;outline:3px solid #ffb454}}
@@ -66,6 +69,7 @@ article.working{border-color:#5cc489}article.fresh{animation:fresh 2.5s}
 const $ = id => document.getElementById(id);
 const make = (tag, look = '', text = '') => { const e = document.createElement(tag); e.className = look; e.textContent = text; return e; };
 const STATES = {working: 'Working now', waiting: 'Waiting for its helpers', done: 'Done', stopped: 'Stopped', failed: 'Failed', idle: 'Idle'};
+const PAGES = {roadmap: 'Roadmap', pull: 'Pull request'};
 const REST_MS = 250, FAILED_AFTER_MS = 30000;
 const kept = JSON.parse(localStorage.wall || '{}');
 const choice = {size: kept.size || 'medium', hours: kept.hours || 0, past: !!kept.past, search: ''};
@@ -115,26 +119,26 @@ function entryOf(entry) {
 
 function newCard(id) {
   const box = make('div', 'agent'), slot = make('div', 'slot'), article = make('article');
-  const head = make('div', 'head'), name = make('button'), line = make('small'), stream = make('div', 'stream'), entries = make('div', 'entries');
-  head.append(name, line); stream.append(entries); article.append(head, stream); slot.append(article); box.append(slot);
-  const card = {id, box, slot, article, name, line, stream, entries, shown: -1};
+  const head = make('div', 'head'), name = make('button'), line = make('small'), stream = make('div', 'stream'), entries = make('div', 'entries'), ticket = make('div', 'ticket');
+  head.append(name, line); stream.append(entries); article.append(head, ticket, stream); slot.append(article); box.append(slot);
+  const card = {id, box, slot, article, name, line, ticket, stream, entries, shown: -1};
   let rest;
   slot.addEventListener('pointerenter', () => { rest = setTimeout(() => grow(card), REST_MS); });
   slot.addEventListener('pointerleave', () => { clearTimeout(rest); shrink(card); });
   name.onfocus = () => { if (name.matches(':focus-visible')) grow(card); };
   name.onblur = () => shrink(card);
-  name.onclick = () => openThread(card);
+  name.onclick = () => askToOpen('/open', {id}, 'this thread');
   article.onclick = event => { if (!event.target.closest('a, button') && !String(getSelection())) name.click(); };
   cards.set(id, card);
   return card;
 }
 
-async function openThread(card) {
-  const told = await fetch('/open?id=' + encodeURIComponent(card.id), {method: 'POST'})
+async function askToOpen(address, asked, called) {
+  const told = await fetch(address + '?' + new URLSearchParams(asked), {method: 'POST'})
     .then(async answer => answer.ok ? '' : await answer.text(), () => "the wall isn't answering.");
   if (!told) return;
   $('trouble').hidden = false;
-  setText($('trouble'), "We couldn't open this thread: " + told);
+  setText($('trouble'), "We couldn't open " + called + ': ' + told);
 }
 
 function grow(card) {
@@ -156,7 +160,23 @@ function shrink(card) {
   card.stream.scrollTop = 0;
 }
 
+function drawTicket(card, {id, ticket}) {
+  const key = JSON.stringify(ticket);
+  if (card.ticket.dataset.key === key) return;
+  card.ticket.dataset.key = key;
+  if (!ticket) return card.ticket.replaceChildren(make('span', '', 'no ticket'));
+  const opener = (what, text, title) => {
+    const button = make('button', '', text);
+    button.title = title;
+    button.onclick = () => askToOpen('/ticket', {id, what}, 'the ' + (PAGES[what] || 'ticket').toLowerCase());
+    return button;
+  };
+  const others = Object.entries(PAGES).filter(([what]) => ticket[what]).map(([what, text]) => opener(what, text, 'Opens the ' + text.toLowerCase() + ' of this ticket in the browser'));
+  card.ticket.replaceChildren(opener('ticket', 'Ticket: ' + ticket.name, 'Opens this ticket in the browser'), make('span', '', ticket.state || 'state not known'), ...others);
+}
+
 function fill(card, agent) {
+  drawTicket(card, agent);
   const data = content.get(agent.id);
   setText(card.name, agent.name);
   card.name.title = agent.opens ? 'Opens this thread in the chat app' : 'This agent has no thread in the chat app';

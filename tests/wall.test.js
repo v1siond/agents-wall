@@ -20,7 +20,7 @@ function folder(t) {
 function begin(t, make = root => new Place(root)) {
   const place = make(folder(t));
   t.after(() => place.database.close());
-  const made = new wall.Wall({sessions: place.sessions, chatTool: place.tool, pictures: [place.art]}, place.names);
+  const made = new wall.Wall({sessions: place.sessions, chatTool: place.tool, pictures: [place.art], tickets: [place.tickets], pages: [place.pages]}, place.names);
   const look = async (...opened) => {
     made.openRows(opened);
     await made.lookSafely();
@@ -265,6 +265,34 @@ describe('one project at a time', () => {
   });
 });
 
+describe('the ticket of a card', () => {
+  test('a card has its ticket and says what it opens, and never where that is', async t => {
+    const {place, look} = begin(t), roadmap = path.join(place.pages, 'roadmap.html');
+    fs.writeFileSync(roadmap, 'the roadmap');
+    place.agent('digger', {status: 'running'});
+    place.agent('sower', {status: 'running'});
+    place.agent('baker', {status: 'running'});
+    place.session('loose');
+    place.ticket('dig', {entry: 'The digger', state: 'ready for review', roadmap});
+    place.ticket('bake', {entry: 'The baker', 'pull request': 'https://code.example/garden/pull/4'});
+    const found = await look();
+    assert.deepEqual(each(found, one => one.ticket), {
+      't:digger': {name: 'The digger', state: 'ready for review', roadmap: true, pull: false},
+      't:baker': {name: 'The baker', state: 'in progress', roadmap: false, pull: true}, 't:sower': null, loose: null});
+    assert.ok(!JSON.stringify(found).includes(place.root));
+  });
+
+  test('a ticket that changes shows at the next look', async t => {
+    const {place, look} = begin(t);
+    place.agent('digger', {status: 'running'});
+    assert.equal(byId(await look())['t:digger'].ticket, null);
+    place.ticket('dig', {entry: 'The digger'});
+    assert.equal(byId(await look())['t:digger'].ticket.state, 'in progress');
+    place.ticket('dig', {entry: 'The digger', state: 'completed'});
+    assert.equal(byId(await look())['t:digger'].ticket.state, 'completed');
+  });
+});
+
 describe('the settings', () => {
   const read = (t, text) => {
     const file = path.join(folder(t), 'settings.json');
@@ -276,12 +304,15 @@ describe('the settings', () => {
     process.env.WALL_ART = '/art';
     t.after(() => { delete process.env.WALL_ART; });
     assert.deepEqual(read(t, '{"sessions": "~/sessions", "chat_tool": "$HOME/tool", "pictures": ["$WALL_ART/a", "/b"]}'),
-      {sessions: `${os.homedir()}/sessions`, chatTool: `${os.homedir()}/tool`, pictures: ['/art/a', '/b']});
+      {sessions: `${os.homedir()}/sessions`, chatTool: `${os.homedir()}/tool`, pictures: ['/art/a', '/b'], tickets: [], pages: []});
+    const {tickets, pages} = read(t, '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "tickets": ["$WALL_ART/tickets"], "pages": ["~/pages"]}');
+    assert.deepEqual([tickets, pages], [['/art/tickets'], [`${os.homedir()}/pages`]]);
   });
 
   test("we say it in words when the file is missing or a folder isn't in it", t => {
     for (const text of [null, '{', '[]', '{"sessions": "/a", "chat_tool": "/b"}', '{"sessions": 1, "chat_tool": "/b", "pictures": []}',
-      '{"sessions": "/a", "chat_tool": "/b", "pictures": "/c"}']) {
+      '{"sessions": "/a", "chat_tool": "/b", "pictures": "/c"}',
+      '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "tickets": "/c"}', '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "pages": [1]}']) {
       assert.throws(() => read(t, text), /settings\.json/, String(text));
     }
   });
@@ -289,8 +320,8 @@ describe('the settings', () => {
 
 describe('the server', () => {
   async function serve(t, answer = '') {
-    const {place, made, look} = begin(t), handed = [];
-    const server = wall.makeServer(made, [place.art], async link => { handed.push(link); return answer; });
+    const {place, made, look} = begin(t), handed = [], shown = [];
+    const server = wall.makeServer(made, [place.art], async link => { handed.push(link); return answer; }, async page => { shown.push(page); return answer; });
     await new Promise(ready => server.listen(0, '127.0.0.1', ready));
     t.after(() => { server.closeAllConnections(); server.close(); });
     const {port} = server.address();
@@ -300,7 +331,7 @@ describe('the server', () => {
         resolve({status: reply.statusCode, body: Buffer.concat(await reply.toArray()).toString(), headers: reply.headers});
       }).on('error', reject).end();
     });
-    return {place, look, handed, port, get: (address, headers) => send('GET', address, headers),
+    return {place, look, handed, shown, port, get: (address, headers) => send('GET', address, headers),
       post: (address, origin = `http://127.0.0.1:${port}`) => send('POST', address, {Origin: origin})};
   }
 
@@ -342,6 +373,53 @@ describe('the server', () => {
     }
     await assert.rejects(handOver('http://x/env/a'), /isn't the link of a thread/);
     await assert.rejects(handOver('t3code:' + '//pair/env/a'), /isn't the link of a thread/);
+  });
+
+  test('a click opens the ticket, its roadmap and its pull request by what the ticket says', async t => {
+    const {place, look, shown, handed, post} = await serve(t), roadmap = path.join(place.pages, 'roadmap.html'), pull = 'https://code.example/garden/pull/4';
+    fs.writeFileSync(roadmap, 'the roadmap');
+    place.agent('digger', {status: 'running'});
+    place.ticket('dig', {entry: 'The digger', roadmap, 'pull request': pull});
+    await look();
+    for (const what of ['ticket', 'roadmap', 'pull']) assert.equal((await post(`/ticket?id=t%3Adigger&what=${what}`)).status, 200, what);
+    assert.deepEqual([shown, handed], [[path.join(place.tickets, 'dig.md'), roadmap, pull], []]);
+  });
+
+  test('the page can only name a card and one of the three things', async t => {
+    const {place, look, shown, get, post} = await serve(t);
+    place.agent('digger', {status: 'running'});
+    place.agent('sower', {status: 'running'});
+    place.ticket('dig', {entry: 'The digger'});
+    await look();
+    for (const address of ['/ticket', '/ticket?id=t%3Adigger', '/ticket?id=t%3Asower&what=ticket', '/ticket?id=t%3Aother&what=ticket', '/ticket?id=t%3Adigger&what=roadmap',
+      '/ticket?id=t%3Adigger&what=constructor', `/ticket?id=t%3Adigger&what=${place.tickets}/dig.md`, `/ticket?path=${place.tickets}/dig.md`]) {
+      assert.equal((await post(address)).status, 403, address);
+    }
+    assert.equal((await post('/ticket?id=t%3Adigger&what=ticket', 'https://other.example')).status, 403);
+    assert.equal((await get('/ticket?id=t%3Adigger&what=ticket')).status, 404);
+    assert.deepEqual(shown, []);
+  });
+
+  test('a page goes to the browser as one word of its own, whatever its name', async t => {
+    const root = folder(t), program = path.join(root, 'browser'), said = path.join(root, 'said'), page = path.join(root, 'the road & map.html');
+    fs.writeFileSync(program, `#!/bin/sh\nprintf '%s\\n' "$@" > '${said}.new'\nmv '${said}.new' '${said}'\n`, {mode: 0o755});
+    fs.writeFileSync(page, 'x');
+    const opened = async target => {
+      fs.rmSync(said, {force: true});
+      assert.equal(await windows.openPage(target, program), '');
+      while (!fs.existsSync(said)) await new Promise(done => setTimeout(done, 10));
+      return fs.readFileSync(said, 'utf8').trimEnd().split('\n');
+    };
+    assert.deepEqual(await opened('https://code.example/garden/pull/4'), ['--new-window', 'https://code.example/garden/pull/4']);
+    const [flag, name, ...more] = await opened(page);
+    assert.deepEqual([flag, more, name.startsWith('\\\\'), name.endsWith('\\the road & map.html')], ['--new-window', [], true, true]);
+  });
+
+  test('a browser that is missing is told, and what is no page never reaches it', async () => {
+    assert.match(await windows.openPage('https://code.example/pull/4', '/no/such/program'), /didn't open/);
+    for (const target of ['--flag', 'http://code.example/', 'https://code.example/a?b&c', 'calc.exe']) {
+      await assert.rejects(windows.openPage(target, '/no/such/program'), /isn't a page/, target);
+    }
   });
 
   test("we only answer to this machine's own names", async t => {
