@@ -310,8 +310,7 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
     const found = linked.linkedFile(wall.linkedFiles, file);
     if (!found) return refuse(reply, 404, missing);
     const kind = linked.kindOf(found);
-    // A page in the sandbox has no site of its own, so a browser only gives it a font that says anyone may use it.
-    if (kind.startsWith('font/')) reply.setHeader('Access-Control-Allow-Origin', '*');
+    if (linked.isForAnyone(kind)) reply.setHeader('Access-Control-Allow-Origin', '*');
     giveFile(found, reply, RANGE.exec(range ?? ''), kind, 'no-store', linked.isOnlySeen(kind) ? POLICY : LINKED_POLICY);
   };
   // A link that climbs out of the roadmaps loses its dots at the top of the site, so it asks for a full path on the disk. The check of the

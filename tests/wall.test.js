@@ -716,8 +716,9 @@ describe('the server', () => {
     // A browser won't play a film that is alone in the sandbox, and a film or a photo can't hold a script.
     ['post/dig.mp4', 'post/dig.webm', 'post/bed.png'].forEach(file => write(near(file)));
     for (const file of ['dig.mp4', 'dig.webm', 'bed.png']) assert.ok(!(await get(`/roadmap/post/${file}`)).headers['content-security-policy'].includes('sandbox'), file);
-    assert.equal((await get('/roadmap/post/hand.ttf')).headers['access-control-allow-origin'], '*');
-    assert.equal((await get('/roadmap/post/plan.md')).headers['access-control-allow-origin'], undefined);
+    ['post/grow.js', 'post/grow.mjs'].forEach(file => write(near(file)));
+    for (const file of ['hand.ttf', 'grow.js', 'grow.mjs']) assert.equal((await get(`/roadmap/post/${file}`)).headers['access-control-allow-origin'], '*', file);
+    for (const file of ['plan.md', 'index.html', 'bed.png']) assert.equal((await get(`/roadmap/post/${file}`)).headers['access-control-allow-origin'], undefined, file);
   });
 
   test("a link that climbs out of the roadmaps asks for a film by its full path, and the cards' check decides", async t => {
