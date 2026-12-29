@@ -14,6 +14,7 @@ button{cursor:pointer}button[aria-pressed=true]{background:#5cc489;color:#000;bo
 #projects{display:flex;gap:6px;flex-wrap:wrap;padding:10px 20px 0;background:#1b1b1b}
 #projects a{display:flex;gap:8px;align-items:center;background:#2a2a2a;color:#eee;border:1px solid #999;border-radius:6px;padding:8px 14px;min-height:44px;text-decoration:none}
 #projects a[aria-current]{background:#5cc489;color:#000;border-color:#5cc489}#projects a[aria-current] small{color:#000}
+#projects .roadmap{background:none;color:#9ecbff;text-decoration:underline;margin-left:auto}#projects .quiet{align-self:center;margin-left:auto}
 nav{position:sticky;top:0;background:#1b1b1b;padding:10px 20px;display:flex;gap:8px 20px;flex-wrap:wrap;align-items:center;border-bottom:1px solid #333;z-index:5}
 nav h1{font-size:18px;margin:0}.group{display:flex;gap:6px;align-items:center}small,.quiet{color:#bbb;font-size:14px}
 #past-switch{margin-left:auto}
@@ -75,7 +76,7 @@ const kept = JSON.parse(localStorage.wall || '{}');
 const choice = {size: kept.size || 'medium', hours: kept.hours || 0, past: !!kept.past, search: ''};
 const open = new Set(), content = new Map(), agents = new Map(), cards = new Map(), rows = new Map();
 const named = new URLSearchParams(location.search).get('project') || '';
-let wanted = named || kept.project || '', project = '', projects = [], remembered = !named;
+let wanted = named || kept.project || '', project = '', projects = [], roadmap = false, remembered = !named;
 let from = {changed: 0, started: 0}, now = Date.now() / 1000, first = true, grown = null, lastGood = Date.now(), every = 10000;
 
 const current = agent => agent.state === 'working' || agent.state === 'waiting';
@@ -292,7 +293,7 @@ async function ask() {
     from = {changed: got.changed, started: got.started}; now = got.now; every = got.every * 1000; lastGood = Date.now();
     Object.entries(got.cards).forEach(([id, card]) => content.set(id, card));
     agents.clear(); got.agents.forEach(agent => agents.set(agent.id, agent));
-    projects = got.projects; first = !projects.length;
+    projects = got.projects; roadmap = got.roadmap; first = !projects.length;
     project = got.project;
     if (project) wanted = project; // the wall chose it when none was asked, and it stays for this visit
     if (project && !remembered) { remembered = true; store({project}); }
@@ -313,7 +314,7 @@ async function ask() {
 
 // A project is a link, so a click opens it, and its address can be kept or opened in a tab of its own.
 function drawProjects() {
-  const key = JSON.stringify([project, projects]);
+  const key = JSON.stringify([project, projects, roadmap]);
   if (drawProjects.key === key) return;
   drawProjects.key = key;
   const focused = document.activeElement?.closest?.('#projects a')?.dataset.name;
@@ -327,7 +328,17 @@ function drawProjects() {
     link.append(make('small', '', atWork ? atWork + ' at work' : 'none at work'));
     return link;
   }));
+  if (project) $('projects').append(roadmap ? roadmapLink() : make('span', 'quiet', 'No roadmap page yet'));
   if (focused) [...$('projects').children].find(link => link.dataset.name === focused)?.focus();
+}
+
+function roadmapLink() {
+  const link = make('a', 'roadmap', 'Roadmap');
+  link.href = '/roadmap?' + new URLSearchParams({project});
+  link.target = '_blank';
+  link.title = 'Opens the roadmap of ' + project + ' in a new tab';
+  link.dataset.name = '/roadmap';
+  return link;
 }
 
 // Another tab may show another project, so the last one chosen is written alone and the other choices leave it as it is.

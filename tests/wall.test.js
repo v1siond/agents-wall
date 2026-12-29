@@ -20,7 +20,7 @@ function folder(t) {
 function begin(t, make = root => new Place(root)) {
   const place = make(folder(t));
   t.after(() => place.database.close());
-  const made = new wall.Wall({sessions: place.sessions, chatTool: place.tool, pictures: [place.art], tickets: [place.tickets], pages: [place.pages]}, place.names);
+  const made = new wall.Wall({sessions: place.sessions, chatTool: place.tool, pictures: [place.art], tickets: [place.tickets], pages: [place.pages], roadmaps: {garden: place.pages}}, place.names);
   const look = async (...opened) => {
     made.openRows(opened);
     await made.lookSafely();
@@ -304,15 +304,17 @@ describe('the settings', () => {
     process.env.WALL_ART = '/art';
     t.after(() => { delete process.env.WALL_ART; });
     assert.deepEqual(read(t, '{"sessions": "~/sessions", "chat_tool": "$HOME/tool", "pictures": ["$WALL_ART/a", "/b"]}'),
-      {sessions: `${os.homedir()}/sessions`, chatTool: `${os.homedir()}/tool`, pictures: ['/art/a', '/b'], tickets: [], pages: []});
+      {sessions: `${os.homedir()}/sessions`, chatTool: `${os.homedir()}/tool`, pictures: ['/art/a', '/b'], tickets: [], pages: [], roadmaps: {}});
     const {tickets, pages} = read(t, '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "tickets": ["$WALL_ART/tickets"], "pages": ["~/pages"]}');
     assert.deepEqual([tickets, pages], [['/art/tickets'], [`${os.homedir()}/pages`]]);
+    assert.deepEqual(read(t, '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": {"garden": "$WALL_ART/roadmap"}}').roadmaps, {garden: '/art/roadmap'});
   });
 
   test("we say it in words when the file is missing or a folder isn't in it", t => {
     for (const text of [null, '{', '[]', '{"sessions": "/a", "chat_tool": "/b"}', '{"sessions": 1, "chat_tool": "/b", "pictures": []}',
       '{"sessions": "/a", "chat_tool": "/b", "pictures": "/c"}',
-      '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "tickets": "/c"}', '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "pages": [1]}']) {
+      '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "tickets": "/c"}', '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "pages": [1]}',
+      '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": ["/c"]}', '{"sessions": "/a", "chat_tool": "/b", "pictures": [], "roadmaps": {"garden": 1}}']) {
       assert.throws(() => read(t, text), /settings\.json/, String(text));
     }
   });
@@ -331,7 +333,7 @@ describe('the server', () => {
         resolve({status: reply.statusCode, body: Buffer.concat(await reply.toArray()).toString(), headers: reply.headers});
       }).on('error', reject).end();
     });
-    return {place, look, handed, shown, port, get: (address, headers) => send('GET', address, headers),
+    return {place, made, look, handed, shown, port, get: (address, headers) => send('GET', address, headers),
       post: (address, origin = `http://127.0.0.1:${port}`) => send('POST', address, {Origin: origin})};
   }
 
@@ -398,6 +400,56 @@ describe('the server', () => {
     assert.equal((await post('/ticket?id=t%3Adigger&what=ticket', 'https://other.example')).status, 403);
     assert.equal((await get('/ticket?id=t%3Adigger&what=ticket')).status, 404);
     assert.deepEqual(shown, []);
+  });
+
+  // The garden has a roadmap with one page under it, and the bakery has none.
+  async function withRoadmap(t) {
+    const served = await serve(t), {place, look} = served;
+    place.project('the bakery');
+    place.agent('digger', {status: 'running'});
+    place.agent('baker', {status: 'running', project: 'the bakery'});
+    fs.mkdirSync(path.join(place.pages, 'the beds'));
+    fs.writeFileSync(path.join(place.pages, 'index.html'), '<h1>The garden</h1>');
+    fs.writeFileSync(path.join(place.pages, 'the beds', 'index.html'), '<h1>The beds</h1>');
+    await look();
+    return served;
+  }
+
+  test('the roadmap of a project opens, with the pages under it', async t => {
+    const {get} = await withRoadmap(t), sent = await get('/roadmap?project=garden');
+    assert.deepEqual([sent.status, sent.headers.location], [302, '/roadmap/garden/']);
+    const top = await get('/roadmap/garden/'), under = await get('/roadmap/garden/the%20beds/index.html');
+    assert.deepEqual([top.status, top.body, top.headers['content-type']], [200, '<h1>The garden</h1>', 'text/html; charset=utf-8']);
+    assert.deepEqual([under.status, under.body], [200, '<h1>The beds</h1>']);
+  });
+
+  test('a roadmap runs apart from the wall, so its scripts can open nothing', async t => {
+    const {get} = await withRoadmap(t), policy = (await get('/roadmap/garden/')).headers['content-security-policy'];
+    assert.match(policy, /^sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none';/);
+    assert.ok(!policy.includes('allow-same-origin') && !policy.includes('connect-src'));
+  });
+
+  test('a project with no roadmap says so in words, and the page knows it', async t => {
+    const {made, get} = await withRoadmap(t), sent = await get('/roadmap?project=the%20bakery');
+    assert.equal(sent.headers.location, '/roadmap/the%20bakery/');
+    const told = await get(sent.headers.location);
+    assert.deepEqual([told.status, told.body], [404, 'The project the bakery has no roadmap page yet.\n']);
+    assert.deepEqual([made.snapshot(0, made.started, 'garden').roadmap, made.snapshot(0, made.started, 'the bakery').roadmap], [true, false]);
+    assert.equal((await get('/roadmap?project=cellar')).status, 404);
+  });
+
+  test('only a page the server found in the folder of the roadmap is served', async t => {
+    const {place, get} = await withRoadmap(t), outside = path.join(place.root, 'outside.html');
+    fs.writeFileSync(outside, 'outside');
+    fs.symlinkSync(outside, path.join(place.pages, 'link.html'));
+    fs.writeFileSync(path.join(place.pages, 'notes.txt'), 'notes');
+    fs.writeFileSync(path.join(place.pages, 'token.html'), 'token');
+    for (const address of ['../outside.html', '%2e%2e/outside.html', '..%2foutside.html', encodeURIComponent(outside), 'link.html', 'notes.txt', 'token.html', 'the%20beds', 'the%20beds/%2e%2e/index.html', 'gone.html', '%E0%A4%A']) {
+      const {status, body} = await get(`/roadmap/garden/${address}`);
+      assert.equal(status, 404, address);
+      assert.ok(!['outside', 'notes', 'token'].includes(body), address);
+    }
+    assert.equal((await get('/roadmap/constructor/')).status, 404);
   });
 
   test('a page goes to the browser as one word of its own, whatever its name', async t => {
