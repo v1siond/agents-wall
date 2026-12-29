@@ -160,7 +160,7 @@ export class Wall {
   // `what` is the ticket itself, its roadmap or its pull request.
   pageOf(key, what) {
     const opens = this.agents.get(key)?.ticket?.opens ?? {};
-    return Object.hasOwn(opens, what) ? opens[what] : '';
+    return Object.hasOwn(opens, what) ? tickets.openable(opens[what], [...this.tickets, ...this.pages]) : '';
   }
 
   // Gives the project we show when this one is asked for, which is empty when we don't know it.
@@ -198,7 +198,7 @@ export class Wall {
     const stream = this.streamOf(agent);
     if (!stream.refresh() && this.cards.has(key)) return;
     this.changed += 1;
-    this.cards.set(key, {changed: this.changed, model: stream.model, wrote: stream.active, entries: stream.entries});
+    this.cards.set(key, {changed: this.changed, model: sessions.modelName(stream.model), wrote: stream.active, entries: stream.entries});
   }
 
   openRows(rows) {

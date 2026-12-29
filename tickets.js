@@ -7,9 +7,9 @@ import { hideSecrets } from './sessions.js';
 
 const STATES = new Set(['not started', 'in progress', 'ready for review', 'ready to deploy', 'completed']);
 const TICKET_KINDS = {'.md': 'text', '.txt': 'text'};
-const PAGE_KINDS = {...TICKET_KINDS, '.html': 'page', '.htm': 'page', '.pdf': 'page'}; // the browser only shows these and never runs them
+const PAGE_KINDS = {...TICKET_KINDS, '.html': 'page', '.htm': 'page', '.pdf': 'page'}; // a web page can run its own scripts in the browser, so list only folders you trust
 const LONGEST_TICKET = 64 << 10;
-const ADDRESS = /^https:\/\/[\w.-]+(?:\/[\w.~-]+)+$/;
+export const ADDRESS = /^https:\/\/[\w.-]+(?:\/[\w.~-]+)+$/;
 
 // Reads every ticket and gives a function that takes the title of a thread and gives its ticket, or null when it has none.
 // `opens` has the real places, so it stays on the server. Only a file inside the folders or the pages can be one of them.
@@ -20,6 +20,9 @@ export function readTickets(folders, pages) {
   const byThread = new Map(read.map(({thread, ticket}) => [thread, ticket])); // when two have the same thread, the one written last counts
   return title => byThread.get(plain(title)) ?? null;
 }
+
+// A page can change between our last look and the click, so we check it again right before it opens.
+export const openable = (page, folders) => (ADDRESS.test(page) ? page : allowed(page, pictures.realRoots(folders), PAGE_KINDS));
 
 function filesIn(folder) {
   try {

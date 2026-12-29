@@ -375,6 +375,12 @@ export function wholeEnd(file) {
   return end;
 }
 
+// Gives the name of a model the way a person says it, without its maker, its date or the size of its memory.
+export function modelName(id) {
+  const plain = id.replace(/^[a-z]+-(?=[a-z])/, '').replace(/-\d{6,8}(?!\d)|\[[^\]]*\]$/g, '');
+  return plain.replace(/-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/, (_, whole, part) => ` ${whole}${part ? '.' + part : ''}`).replaceAll('-', ' ').replace(/^./, first => first.toUpperCase());
+}
+
 // The end of an agent's thread
 
 // Holds the newest entries of one session file. We keep them up to date by reading only what was added.

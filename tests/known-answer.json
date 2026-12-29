@@ -116,7 +116,7 @@
  ],
  "cards": {
   "agent-a1": {
-   "model": "maker-model-5-6",
+   "model": "Model 5.6",
    "wrote": 1767348001,
    "entries": [
     {
@@ -128,7 +128,7 @@
    ]
   },
   "loose": {
-   "model": "maker-model-5-6",
+   "model": "Model 5.6",
    "wrote": 1767348001,
    "entries": [
     {
@@ -140,7 +140,7 @@
    ]
   },
   "t:checker": {
-   "model": "maker-model-5-6",
+   "model": "Model 5.6",
    "wrote": 1767348004,
    "entries": [
     {
@@ -170,7 +170,7 @@
    ]
   },
   "t:digger": {
-   "model": "maker-model-5-6",
+   "model": "Model 5.6",
    "wrote": 1767348006,
    "entries": [
     {
@@ -200,7 +200,7 @@
    ]
   },
   "t:gardener": {
-   "model": "maker-model-5-6",
+   "model": "Model 5.6",
    "wrote": 1767348002,
    "entries": [
     {
@@ -223,12 +223,12 @@
    "entries": []
   },
   "t:painter": {
-   "model": "maker-model-5-6",
+   "model": "Model 5.6",
    "wrote": 1767348003,
    "entries": []
   },
   "t:password: hunter2x": {
-   "model": "maker-model-5-6",
+   "model": "Model 5.6",
    "wrote": 1767348001,
    "entries": [
     {
@@ -240,7 +240,7 @@
    ]
   },
   "t:planner": {
-   "model": "maker-model-5-6",
+   "model": "Model 5.6",
    "wrote": 1767348005,
    "entries": [
     {
@@ -264,7 +264,7 @@
    ]
   },
   "t:sower": {
-   "model": "maker-model-5-6",
+   "model": "Model 5.6",
    "wrote": 1767348060,
    "entries": [
     {
