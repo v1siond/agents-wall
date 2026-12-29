@@ -780,6 +780,17 @@ describe('the server', () => {
     assert.deepEqual(await rules('/roadmap/post/plan.md'), [200, undefined, undefined]);
   });
 
+  test('the word changes each time the wall starts', async t => {
+    const words = [];
+    for (let start = 0; start < 2; start += 1) {
+      const {plainly, near, name, write} = await withLinks(t);
+      write(near('post/index.html'));
+      name(near('post/index.html'));
+      words.push((await plainly('/roadmap/post/index.html')).headers.location.slice(0, 34));
+    }
+    assert.notEqual(words[0], words[1]);
+  });
+
   test('an address with an old word leads to the page all the same, and never to another website', async t => {
     const {get, plainly, post, near, name, write, status} = await withLinks(t), old = `/~${'0'.repeat(32)}`;
     write(near('post/index.html'), 'open');
