@@ -193,7 +193,7 @@ describe('one project at a time', () => {
   test('every project is listed by name with its count of agents at work, the quiet ones too', async t => {
     const {place, look, of} = twoProjects(t);
     place.project('attic');
-    place.agent('sweeper', {project: 'attic'});
+    place.agent('sweeper', {project: 'attic', folder: '-work-e-attic'}); // its folder is read last, so only the sorting puts it first
     await look();
     const row = [{name: 'attic', atWork: 0}, {name: 'bakery', atWork: 1}, {name: 'garden', atWork: 2}];
     assert.deepEqual([of('garden').projects, of('bakery').projects], [row, row]);
@@ -205,6 +205,37 @@ describe('one project at a time', () => {
     assert.equal(of('').project, 'garden');
     const unknown = of('cellar');
     assert.deepEqual([unknown.project, unknown.agents, unknown.cards, unknown.projects.length], ['', [], {}, 2]);
+  });
+
+  test('two projects with the same title stay two, and the later one gets a number', async t => {
+    const {place, look, of} = twoProjects(t);
+    place.project('allotment', 'garden', '2026-01-03');
+    place.project('orchard', 'garden (2)', '2026-01-04');
+    place.agent('raker', {project: 'allotment'});
+    place.agent('picker', {project: 'orchard'});
+    await look();
+    assert.deepEqual(of('garden').projects.map(one => one.name), ['bakery', 'garden', 'garden (2)', 'garden (3)']);
+    assert.deepEqual([ids(of('garden')), ids(of('garden (2)')), ids(of('garden (3)'))], [['t:digger', 't:planner'], ['t:picker'], ['t:raker']]);
+  });
+
+  test('two projects whose titles are hidden stay two', async t => {
+    const {place, look, of} = twoProjects(t);
+    place.project('a', 'password: hunter2x');
+    place.project('b', 'password: hunter3x');
+    place.agent('one', {project: 'a'});
+    place.agent('two', {project: 'b'});
+    await look();
+    assert.deepEqual([ids(of(HIDDEN)), ids(of(`${HIDDEN} (2)`))], [['t:one'], ['t:two']]);
+  });
+
+  test('when the settings still have the folder of one project, the page gets a sentence about it', async t => {
+    const {place, made, look} = begin(t);
+    place.agent('painter');
+    assert.equal((await look()).trouble, '');
+    made.sessionFiles = path.join(place.sessions, '-work-d-garden');
+    const found = await look();
+    assert.deepEqual(found.agents, []);
+    assert.match(found.trouble, /settings\.json, sessions has to be the folder above/);
   });
 
   test('a thread stays in its project wherever its session lies, and its helpers with it', async t => {

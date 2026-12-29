@@ -42,20 +42,20 @@ describe('the records of the chat app', () => {
   });
 
   test('a thread carries the title of its project and a project is found by its session folder', () => {
-    database.exec("insert into projection_projects values ('p1', 'garden', '/work.d/my_garden', null)");
+    database.exec("insert into projection_projects values ('p1', 'garden', '/work.d/my_garden', null, '2026-01-02')");
     const {found, folders} = threads.readThreads(file);
     assert.equal(found.get('thread:painter').project, 'garden');
     assert.deepEqual(plain(folders), {'-work-d-my-garden': 'garden'});
   });
 
   test('a project removed from the chat app has no name and no folder', () => {
-    database.exec("insert into projection_projects values ('p1', 'garden', '/work/garden', '2026-01-03')");
+    database.exec("insert into projection_projects values ('p1', 'garden', '/work/garden', '2026-01-03', '2026-01-02')");
     const {found, folders} = threads.readThreads(file);
     assert.deepEqual([found.get('thread:painter').project, folders], ['', new Map()]);
   });
 
   test('a key in the title of a project is hidden', () => {
-    database.exec("insert into projection_projects values ('p1', 'password: hunter2x', '/work/garden', null)");
+    database.exec("insert into projection_projects values ('p1', 'password: hunter2x', '/work/garden', null, '2026-01-02')");
     assert.equal(threads.readThreads(file).found.get('thread:painter').project, HIDDEN);
   });
 

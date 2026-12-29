@@ -90,6 +90,7 @@ export class Wall {
     this.trouble = '';
     this.readChatTool();
     const agents = this.agents = this.listAgents(), wanted = this.wanted(agents);
+    if (!agents.size) this.trouble ||= 'We found no agent. In settings.json, sessions has to be the folder above the projects, and it may still be the folder of only one.';
     for (const [count, key] of wanted.entries()) {
       this.unread = wanted.length - count;
       await breath(); // so we can answer the page between one file and the next
