@@ -4,7 +4,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 export const TABLES = `
-  create table orchestration_v2_projection_threads (thread_id text, title text, created_at text, payload_json text);
+  create table projection_projects (project_id text, title text, workspace_root text, deleted_at text);
+  create table orchestration_v2_projection_threads (thread_id text, project_id text, title text, created_at text, payload_json text);
   create table orchestration_v2_projection_provider_threads (thread_id text, updated_at text, payload_json text);
   create table orchestration_v2_projection_subagents (subagent_id text, child_thread_id text, status text);
   create table orchestration_v2_projection_runs (thread_id text, ordinal integer, status text);`;
@@ -20,30 +21,35 @@ export class Place {
     fs.writeFileSync(path.join(this.tool, 'environment-id'), 'env\n');
     this.database = new DatabaseSync(path.join(this.tool, 'statev2.sqlite'));
     this.database.exec(TABLES);
+    this.project('garden');
   }
 
-  agent(name, {parent = null, status = 'completed', text = 'hello'} = {}) {
+  project(name) {
+    this.database.prepare('insert into projection_projects values (?, ?, ?, null)').run(`p:${name}`, name, `/work.d/${name}`);
+  }
+
+  agent(name, {parent = null, status = 'completed', text = 'hello', project = 'garden', folder} = {}) {
     const add = (table, ...row) => this.database.prepare(`insert into orchestration_v2_projection_${table} values (${row.map(() => '?')})`).run(...row);
-    add('threads', `t:${name}`, `The ${name}`, '2026-01-02', JSON.stringify({creationSource: 'mcp', lineage: {parentThreadId: parent && `t:${parent}`}}));
+    add('threads', `t:${name}`, `p:${project}`, `The ${name}`, '2026-01-02', JSON.stringify({creationSource: 'mcp', lineage: {parentThreadId: parent && `t:${parent}`}}));
     add('provider_threads', `t:${name}`, '1', JSON.stringify({nativeThreadRef: {nativeId: name}}));
     add('runs', `t:${name}`, 1, status);
-    this.session(name, {text});
+    this.session(name, {text, folder: folder ?? `-work-d-${project}`});
   }
 
-  session(name, {text = 'hello', age = 0} = {}) {
+  session(name, {text = 'hello', age = 0, folder} = {}) {
     const when = Math.floor(Date.now() / 1000) - age, timestamp = new Date(when * 1000).toISOString();
     this.write(name, [{type: 'user', timestamp, message: {content: `Task of ${name}. Go.`}},
-      {message: {model: 'm', content: [{type: 'text', text}]}, type: 'assistant', timestamp}], when);
+      {message: {model: 'm', content: [{type: 'text', text}]}, type: 'assistant', timestamp}], when, folder);
   }
 
-  write(name, lines, when) {
-    const file = this.file(name);
+  write(name, lines, when, folder) {
+    const file = this.file(name, folder);
     fs.mkdirSync(path.dirname(file), {recursive: true});
     fs.writeFileSync(file, lines.map(line => (typeof line === 'string' ? line : JSON.stringify(line)) + '\n').join(''));
     fs.utimesSync(file, when, when);
   }
 
-  file(name) { return path.join(this.sessions, `${name}.jsonl`); }
+  file(name, folder = '-work-d-garden') { return path.join(this.sessions, folder, `${name}.jsonl`); }
 }
 
 // Eleven agents with every kind of line, all at fixed times, so two servers that work alike give the same answer.

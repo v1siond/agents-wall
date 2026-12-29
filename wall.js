@@ -55,7 +55,7 @@ export class Wall {
     this.opened = new Map();
     this.changed = this.unread = 0;
     this.trouble = '';
-    this.known = {found: new Map(), bySession: new Map()};
+    this.known = {found: new Map(), bySession: new Map(), folders: new Map()};
     this.wake = () => {};
   }
 
@@ -106,27 +106,36 @@ export class Wall {
     }
   }
 
-  // One agent per thread. A thread that was started again has several files, and the newest one is its stream.
+  // One agent per thread, of every project. A thread that was started again has several files, and the newest one is its stream.
   listAgents() {
     const {found, bySession} = this.known, names = readNames(this.names), agents = new Map();
     for (const file of sessionFiles(this.sessionFiles)) {
-      const stem = path.basename(file, '.jsonl'), key = bySession.get(stem) ?? stem;
+      const stem = path.basename(file, '.jsonl'), key = bySession.get(stem) ?? stem, project = this.projectOf(file, key);
+      if (!project) continue; // a session outside every project of the chat app
       const active = fs.statSync(file, {throwIfNoEntry: false})?.mtimeMs / 1000;
       if (Number.isNaN(active) || agents.get(key)?.active >= active) continue; // removed since the folder was listed, or an older file
-      agents.set(key, {id: key, path: file, active, thread: found.get(key), hand: names.get(key) || names.get(stem)});
+      agents.set(key, {id: key, path: file, project, active, thread: found.get(key), hand: names.get(key) || names.get(stem)});
     }
     const all = [...agents.values()];
     const owners = all.filter(agent => !agent.thread).map(agent => [agent.id, ownerOf(agent.path, bySession)]);
     const above = new Map([...owners, ...threads.placed(found, agents.keys())]);
     const states = threads.withWaiting(new Map([...owners, ...threads.parentOf(found)]), new Map(all.map(agent => [agent.id, stateOf(agent)])));
     for (const agent of all) {
-      agent.parent = agents.has(above.get(agent.id)) ? above.get(agent.id) : null;
+      const parent = agents.get(above.get(agent.id));
+      agent.parent = parent?.project === agent.project ? parent.id : null; // the card of another project is not on this one's page
       agent.state = states.get(agent.id);
       agent.name = agent.hand || this.nameOf(agent);
       agent.link = agent.thread ? threads.link(this.environment, agent.id) : '';
     }
     for (const agent of all) agent.row = topOf(agents, agent);
     return agents;
+  }
+
+  // A thread knows its project. A session without one belongs to the thread that started it, or to the project of its folder.
+  projectOf(file, key) {
+    const {found, bySession, folders} = this.known;
+    const thread = found.get(key) ?? found.get(ownerOf(file, bySession));
+    return thread ? thread.project : folders.get(path.relative(this.sessionFiles, file).split(path.sep)[0]);
   }
 
   linkOf(key) { return this.agents.get(key)?.link ?? ''; }
@@ -168,27 +177,34 @@ export class Wall {
     if (isNew) this.wake();
   }
 
-  // Every agent in short, and the content of the cards that changed since the page asked last.
-  snapshot(since, started) {
+  // Every project with its count, then the agents of one project in short and the content of its cards that changed since the page asked last.
+  snapshot(since, started, asked = '') {
     const from = started === this.started ? since : 0;
-    const agents = [...this.agents.values()].map(({id, name, parent, row, state, link, active, thread}) =>
+    const all = [...this.agents.values()], project = chosenProject(all, asked);
+    const agents = all.filter(agent => agent.project === project).map(({id, name, parent, row, state, link, active, thread}) =>
       ({id, name, parent, row, state, opens: Boolean(link), active: Math.floor(active), started: thread ? thread.started : ''}));
-    const cards = Object.fromEntries([...this.cards].filter(([, card]) => card.changed > from));
+    const cards = Object.fromEntries([...this.cards].filter(([id, card]) => card.changed > from && this.agents.get(id)?.project === project));
     return {now: Math.floor(seconds()), started: this.started, changed: this.changed, unread: this.unread, trouble: this.trouble,
-      every: PAGE_EVERY_SECONDS, agents, cards};
+      every: PAGE_EVERY_SECONDS, project, projects: projectsOf(all), agents, cards};
   }
 }
 
+// Each project has a folder of its own, with a file per session and a folder per session that started helpers.
 function sessionFiles(top) {
-  const files = place => {
-    try {
-      return fs.readdirSync(place).filter(name => name.endsWith('.jsonl')).map(name => path.join(place, name));
-    } catch {
-      return []; // most sessions have no folder of helpers
-    }
-  };
-  const folders = fs.existsSync(top) ? fs.readdirSync(top).filter(name => !name.endsWith('.jsonl')) : [];
-  return [...files(top), ...folders.flatMap(name => files(path.join(top, name, 'subagents')))];
+  return namesIn(top).flatMap(name => {
+    const project = path.join(top, name), inside = namesIn(project);
+    const helpers = inside.filter(one => !one.endsWith('.jsonl')).map(one => path.join(project, one, 'subagents'));
+    return [...inside.map(one => path.join(project, one)), ...helpers.flatMap(place => namesIn(place).map(one => path.join(place, one)))]
+      .filter(file => file.endsWith('.jsonl'));
+  });
+}
+
+function namesIn(folder) {
+  try {
+    return fs.readdirSync(folder);
+  } catch {
+    return []; // a plain file, or a session that started no helper
+  }
 }
 
 // A helper's file lies in a folder named after the session that started it.
@@ -203,6 +219,18 @@ function stateOf(agent) {
 }
 
 const isCurrent = agent => agent.state === 'working' || agent.state === 'waiting';
+
+// The project asked for, or the one whose agent wrote last when none is asked. A name we don't know gives none.
+function chosenProject(agents, asked) {
+  if (asked) return agents.some(agent => agent.project === asked) ? asked : '';
+  return agents.reduce((newest, agent) => (agent.active > newest.active ? agent : newest), {project: '', active: 0}).project;
+}
+
+function projectsOf(agents) {
+  const counts = new Map();
+  for (const agent of agents) counts.set(agent.project, (counts.get(agent.project) ?? 0) + isCurrent(agent));
+  return [...counts].map(([name, atWork]) => ({name, atWork})).sort((a, b) => a.name.localeCompare(b.name));
+}
 
 function topOf(agents, agent) {
   const seen = new Set();
@@ -234,7 +262,7 @@ export function makeServer(wall, folders, handOver = windows.handOver) {
     '/': (asked, reply) => answer(reply, 200, fs.readFileSync(path.join(HERE, 'wall.html')), 'text/html; charset=utf-8'),
     '/cards.json': (asked, reply) => {
       wall.openRows(asked.getAll('open'));
-      answer(reply, 200, asJson(wall.snapshot(number(asked, 'since'), number(asked, 'started'))), 'application/json; charset=utf-8');
+      answer(reply, 200, asJson(wall.snapshot(number(asked, 'since'), number(asked, 'started'), asked.get('project') ?? '')), 'application/json; charset=utf-8');
     },
     '/small': async (asked, reply) => {
       const copy = await pictures.smallCopy(askedFile(asked), path.join(HERE, 'small'));
