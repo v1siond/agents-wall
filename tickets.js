@@ -15,14 +15,14 @@ export const ADDRESS = /^https:\/\/[\w.-]+(?:\/[\w.~-]+)+$/;
 // `opens` has the real places, so it stays on the server. Only a file inside the folders or the pages can be one of them.
 export function readTickets(folders, pages) {
   const ticketRoots = pictures.realRoots(folders), roots = [...ticketRoots, ...pictures.realRoots(pages)];
-  const files = folders.flatMap(filesIn).map(file => allowed(file, ticketRoots, TICKET_KINDS)).filter(Boolean);
+  const files = folders.flatMap(filesIn).map(file => pictures.allowed(file, ticketRoots, TICKET_KINDS)).filter(Boolean);
   const read = files.map(file => readTicket(file, roots)).filter(Boolean).sort((a, b) => a.written - b.written);
   const byThread = new Map(read.map(({thread, ticket}) => [thread, ticket])); // when two have the same thread, the one written last counts
   return title => byThread.get(plain(title)) ?? null;
 }
 
 // A page can change between our last look and the click, so we check it again right before it opens.
-export const openable = (page, folders) => (ADDRESS.test(page) ? page : allowed(page, pictures.realRoots(folders), PAGE_KINDS));
+export const openable = (page, folders) => (ADDRESS.test(page) ? page : pictures.allowed(page, pictures.realRoots(folders), PAGE_KINDS));
 
 function filesIn(folder) {
   try {
@@ -39,7 +39,7 @@ function readTicket(file, roots) {
   if (!fields.entry || !fields.thread) return null;
   const state = (fields.state ?? '').toLowerCase(), pull = fields['pull request'] ?? '';
   return {thread: plain(fields.thread), written: mtimeMs, ticket: {name: hideSecrets(fields.entry), state: STATES.has(state) ? state : '',
-    opens: {ticket: file, roadmap: allowed(fields.roadmap ?? '', roots, PAGE_KINDS), pull: ADDRESS.test(pull) ? pull : ''}}};
+    opens: {ticket: file, roadmap: pictures.allowed(fields.roadmap ?? '', roots, PAGE_KINDS), pull: ADDRESS.test(pull) ? pull : ''}}};
 }
 
 // Gives the fields by their names. A file we can't read has none, so one closed ticket doesn't stop the wall.
@@ -54,13 +54,3 @@ function fieldsOf(file) {
 }
 
 const plain = title => title.trim().replace(/\s+/g, ' ');
-
-// Gives the real file, or nothing when it's missing, outside the folders or of another kind.
-function allowed(file, roots, kinds) {
-  try {
-    return pictures.servable(file, roots, kinds);
-  } catch (error) {
-    if (error instanceof pictures.Refused || error.code) return '';
-    throw error;
-  }
-}

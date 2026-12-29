@@ -38,6 +38,16 @@ export function servable(file, roots, kinds = KINDS) {
   return real;
 }
 
+// Gives the real file, or nothing when it's missing, outside the folders or of another kind.
+export function allowed(file, roots, kinds) {
+  try {
+    return servable(file, roots, kinds);
+  } catch (error) {
+    if (error instanceof Refused || error.code) return '';
+    throw error;
+  }
+}
+
 // Makes a lookup that takes the places where a picture could be and gives the first one we can show.
 export function findIn(roots) {
   const realRoots = roots.map(realPath);

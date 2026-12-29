@@ -11,28 +11,20 @@ const PAGE_KINDS = {'.html': 'page'};
 // them, so a name that comes from the browser is never used as a path. Then we check where the file really is, links included.
 export function pageOf(folders, name) {
   const above = sharedFolder(folders), page = folders.flatMap(pagesIn).find(file => path.relative(above, file) === name);
-  return page ? allowed(page, pictures.realRoots(folders), PAGE_KINDS) : '';
+  return page ? pictures.allowed(page, pictures.realRoots(folders), PAGE_KINDS) : '';
 }
 
 // Gives the file of a picture or a film that a page links to, or nothing when the cards may not show it either. `shown` has the
 // folders of the cards. Those files are too many to list at every request, so here only the check of the cards decides.
-export const drawingOf = (folders, name, shown) => allowed(path.join(sharedFolder(folders), name), shown);
-
-function allowed(file, roots, kinds) {
-  try {
-    return pictures.servable(file, roots, kinds);
-  } catch (error) {
-    if (error instanceof pictures.Refused || error.code) return '';
-    throw error;
-  }
-}
+export const drawingOf = (folders, name, shown) => pictures.allowed(path.join(sharedFolder(folders), name), shown);
 
 // Gives the name of the page that opens first, or nothing when there's none. That's the project's own page when it has one that we
-// may serve, and the central page when it doesn't.
+// may serve, and the central page when it doesn't. Their places come from the settings, so we don't need to list the folders for them.
+// The wall asks this at every look.
 export function firstPage(folders, own = '') {
   if (!folders.length) return '';
-  const names = [own, path.join(folders[0], FIRST)].map(page => path.relative(sharedFolder(folders), page));
-  return names.find(name => pageOf(folders, name)) ?? '';
+  const roots = pictures.realRoots(folders), page = [own, path.join(folders[0], FIRST)].find(place => pictures.allowed(place, roots, PAGE_KINDS));
+  return page ? path.relative(sharedFolder(folders), page) : '';
 }
 
 function sharedFolder(folders) {
@@ -41,10 +33,13 @@ function sharedFolder(folders) {
   return first.slice(0, end < 0 ? first.length : end).join(path.sep) || path.sep;
 }
 
+// We go through the folders one by one. A folder that is a link could lead round in a circle, so we don't go into it. A folder we can't
+// read is empty for us, and the pages beside it stay.
 function pagesIn(folder) {
   try {
-    return fs.readdirSync(folder, {recursive: true}).map(name => path.join(folder, name));
+    return fs.readdirSync(folder, {withFileTypes: true})
+      .flatMap(entry => (entry.isDirectory() ? pagesIn(path.join(folder, entry.name)) : [path.join(folder, entry.name)]));
   } catch {
-    return []; // the folder isn't there yet
+    return []; // it isn't there yet, or it's closed
   }
 }

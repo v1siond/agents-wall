@@ -383,11 +383,14 @@ function answer(reply, code, body, kind, keep = 'no-store', policy = POLICY) {
 
 const refuse = (reply, code, reason) => answer(reply, code, Buffer.from(reason + '\n'), 'text/plain; charset=utf-8');
 
+// The wall shows what the agents say, so no other machine may reach it.
+export const listen = (server, port, ready) => server.listen(port, '127.0.0.1', ready);
+
 function serve(port) {
   const settings = readSettings(path.join(HERE, 'settings.json'));
   pictures.dropOldCopies(path.join(HERE, 'small'));
   const wall = new Wall(settings, path.join(HERE, 'names.tsv'));
-  makeServer(wall, settings.pictures).listen(port, '127.0.0.1', () => {
+  listen(makeServer(wall, settings.pictures), port, () => {
     console.log(`The wall is at http://127.0.0.1:${port}/`);
     wall.keepCurrent();
   });
