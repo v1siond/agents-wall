@@ -387,6 +387,7 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
 function giveFile(source, reply, part, kind = pictures.KINDS[path.extname(source).toLowerCase()], keep = 'max-age=60', policy = POLICY) {
   const {size} = fs.statSync(source), first = part ? Number(part[1]) : 0;
   const last = part?.[2] ? Math.min(Number(part[2]), size - 1) : size - 1;
+  if (!size && !part) return answer(reply, 200, Buffer.alloc(0), kind, keep, policy);
   if (first > last) return refuse(reply, 416, 'The file ends before the part you asked for.');
   if (part) reply.setHeader('Content-Range', `bytes ${first}-${last}/${size}`);
   reply.setHeader('Accept-Ranges', 'bytes');

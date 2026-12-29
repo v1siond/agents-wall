@@ -629,6 +629,9 @@ describe('the server', () => {
       assert.deepEqual([outside.status, outside.headers['content-type'], outside.body], [200, kind, `far ${file}`]);
     }
     assert.equal((await post(path.join(far, 'posts/beds.csv'))).status, 404);
+    write(near('posts/one.html'), '');
+    const empty = await get('/roadmap/posts/one.html');
+    assert.deepEqual([empty.status, empty.body], [200, '']);
     const part = await get(path.join(far, 'posts/dig.mp4'), {Range: 'bytes=0-2'});
     assert.deepEqual([part.status, part.body], [206, 'far']);
   });
