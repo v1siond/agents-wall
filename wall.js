@@ -10,6 +10,7 @@ import { pipeline } from 'node:stream';
 import { setImmediate as breath } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import * as pictures from './pictures.js';
+import * as roadmaps from './roadmaps.js';
 import * as sessions from './sessions.js';
 import * as threads from './threads.js';
 import * as tickets from './tickets.js';
@@ -24,6 +25,9 @@ export const OPEN_KEPT_SECONDS = 60;
 const RANGE = /^bytes=(\d+)-(\d*)$/;
 const LINE_ENDS = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/;
 const POLICY = "default-src 'none'; img-src 'self'; media-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'";
+// A roadmap has its own scripts. The sandbox takes it out of the wall's own site, so they can't read the wall or open anything through it.
+const ROADMAP_POLICY = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'";
+const ROADMAP = '/roadmap/';
 
 const seconds = () => Date.now() / 1000;
 
@@ -31,9 +35,9 @@ const seconds = () => Date.now() / 1000;
 export function readSettings(file) {
   try {
     const given = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const {tickets: ticketFolders = [], pages = []} = given; // a wall with no tickets doesn't need to name them
+    const {tickets: ticketFolders = [], pages = [], roadmaps: roadmapFolders = []} = given; // a wall with no tickets doesn't need to name them
     return {sessions: folder(given.sessions), chatTool: folder(given.chat_tool), pictures: foldersOf(given.pictures, 'pictures'),
-      tickets: foldersOf(ticketFolders, 'tickets'), pages: foldersOf(pages, 'pages')};
+      tickets: foldersOf(ticketFolders, 'tickets'), pages: foldersOf(pages, 'pages'), roadmaps: foldersOf(roadmapFolders, 'roadmaps')};
   } catch (error) {
     throw new Error(`We can't read the folders from ${file} (${error.message}). The README shows what to write in it.`);
   }
@@ -52,7 +56,7 @@ function folder(name) {
 // Holds what we know about every agent. One loop keeps it up to date, so the page gets its answer without waiting for us to read a file.
 export class Wall {
   constructor(settings, names) {
-    Object.assign(this, {sessionFiles: settings.sessions, chatTool: settings.chatTool, tickets: settings.tickets, pages: settings.pages, names});
+    Object.assign(this, {sessionFiles: settings.sessions, chatTool: settings.chatTool, tickets: settings.tickets, pages: settings.pages, roadmaps: settings.roadmaps, names});
     this.find = pictures.findIn(settings.pictures);
     this.started = Math.floor(seconds());
     this.environment = fs.readFileSync(path.join(this.chatTool, 'environment-id'), 'utf8').trim();
@@ -202,7 +206,7 @@ export class Wall {
       ({id, name, parent, row, state, ticket: shortTicket(ticket), opens: Boolean(link), active: Math.floor(active), started: thread ? thread.started : ''}));
     const cards = Object.fromEntries([...this.cards].filter(([id, card]) => card.changed > from && this.agents.get(id)?.project === project));
     return {now: Math.floor(seconds()), started: this.started, changed: this.changed, unread: this.unread, trouble: this.trouble,
-      every: PAGE_EVERY_SECONDS, project, projects: projectsOf(all), agents, cards};
+      every: PAGE_EVERY_SECONDS, project, roadmap: Boolean(roadmaps.firstPage(this.roadmaps)), projects: projectsOf(all), agents, cards};
   }
 }
 
@@ -274,6 +278,15 @@ export const asJson = found => Buffer.from(JSON.stringify(found, (_, value) => (
 
 const number = (asked, name) => (/^\d+$/.test(asked.get(name) ?? '') ? Number(asked.get(name)) : 0);
 
+// Gives an address in plain words, or nothing when it's badly written.
+function wordsOf(address) {
+  try {
+    return decodeURIComponent(address);
+  } catch {
+    return '';
+  }
+}
+
 export function makeServer(wall, folders, handOver = windows.handOver, openPage = windows.openPage) {
   const roots = pictures.realRoots(folders);
   const askedFile = asked => pictures.servable(asked.get('path') ?? '', roots);
@@ -287,6 +300,17 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
     '/small': async (asked, reply) => {
       const copy = await pictures.smallCopy(askedFile(asked), path.join(HERE, 'small'));
       answer(reply, 200, fs.readFileSync(copy), 'image/jpeg', 'max-age=86400');
+    },
+    '/roadmap': (asked, reply) => {
+      const first = roadmaps.firstPage(wall.roadmaps);
+      if (!first) return refuse(reply, 404, "There's no roadmap page yet.");
+      reply.writeHead(302, {...headers('text/plain; charset=utf-8', 0, 'no-store'), Location: ROADMAP + first.split('/').map(encodeURIComponent).join('/')});
+      reply.end();
+    },
+    [ROADMAP]: (asked, reply, range, address) => {
+      const page = roadmaps.pageOf(wall.roadmaps, wordsOf(address.slice(ROADMAP.length)));
+      if (!page) return refuse(reply, 404, "This page isn't in the folders of the roadmaps.");
+      answer(reply, 200, fs.readFileSync(page), 'text/html; charset=utf-8', 'no-store', ROADMAP_POLICY);
     },
     '/file': (asked, reply, range) => giveFile(askedFile(asked), reply, RANGE.exec(range ?? '')),
   };
@@ -312,9 +336,10 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
     // Another site could point its own name at this machine and read the wall, so we only answer to our own names.
     if (!own.includes(request.headers.host)) return refuse(reply, 403, 'This page only opens on this machine.');
     const [, address, query] = /^([^?#]*)\??([^#]*)/.exec(request.url);
-    if (!Object.hasOwn(routes, address)) return refuse(reply, 404, "There's no page at this address.");
+    const route = address.startsWith(ROADMAP) ? ROADMAP : address;
+    if (!Object.hasOwn(routes, route)) return refuse(reply, 404, "There's no page at this address.");
     try {
-      await routes[address](new URLSearchParams(query), reply, request.headers.range);
+      await routes[route](new URLSearchParams(query), reply, request.headers.range, address);
     } catch (error) {
       if (reply.headersSent) return reply.destroy();
       if (error instanceof pictures.Refused) return refuse(reply, 403, error.message);
@@ -334,21 +359,24 @@ function giveFile(source, reply, part) {
   pipeline(fs.createReadStream(source, {start: first, end: last}), reply, () => {}); // the page may leave before the file is sent whole
 }
 
-const headers = (kind, length, keep) => ({'Content-Type': kind, 'Content-Length': length, 'Cache-Control': keep, 'Content-Security-Policy': POLICY,
+const headers = (kind, length, keep, policy = POLICY) => ({'Content-Type': kind, 'Content-Length': length, 'Cache-Control': keep, 'Content-Security-Policy': policy,
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer'});
 
-function answer(reply, code, body, kind, keep = 'no-store') {
-  reply.writeHead(code, headers(kind, body.length, keep));
+function answer(reply, code, body, kind, keep = 'no-store', policy = POLICY) {
+  reply.writeHead(code, headers(kind, body.length, keep, policy));
   reply.end(body);
 }
 
 const refuse = (reply, code, reason) => answer(reply, code, Buffer.from(reason + '\n'), 'text/plain; charset=utf-8');
 
+// The wall shows what the agents say, so no other machine may reach it.
+export const listen = (server, port, ready) => server.listen(port, '127.0.0.1', ready);
+
 function serve(port) {
   const settings = readSettings(path.join(HERE, 'settings.json'));
   pictures.dropOldCopies(path.join(HERE, 'small'));
   const wall = new Wall(settings, path.join(HERE, 'names.tsv'));
-  makeServer(wall, settings.pictures).listen(port, '127.0.0.1', () => {
+  listen(makeServer(wall, settings.pictures), port, () => {
     console.log(`The wall is at http://127.0.0.1:${port}/`);
     wall.keepCurrent();
   });

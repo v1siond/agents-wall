@@ -6,6 +6,8 @@ A card says which model its agent runs on, or "model not known" when its thread 
 
 The wall shows one project at a time. The row at the top has every project of the chat app that has agents. It says how many are at work in each, and one click changes to it. Each project has its own address, such as http://127.0.0.1:8790/?project=garden, so you can keep one per project. When you open the wall with no project in the address, it shows the last one you opened.
 
+At the end of that row there's a link to the roadmap, at http://127.0.0.1:8790/roadmap. It opens your central roadmap page, and the links there lead to the others.
+
 Under its name, each card shows the ticket of its thread. You see the ticket's name, how far it is, and a link to its roadmap and to its pull request when it has them. One click opens each of them in Brave on Windows. A card whose thread has no ticket says "no ticket".
 
 ## Before the first start
@@ -20,7 +22,8 @@ You have to tell it where your folders are. Write them in a file called `setting
   "chat_tool": "~/path/to/the/data/of/the/chat/app",
   "pictures": ["~/work/drawings", "$HOME/work/films"],
   "tickets": ["~/work/tickets"],
-  "pages": ["~/work/roadmaps"]
+  "pages": ["~/work/roadmaps"],
+  "roadmaps": ["~/work/roadmap", "~/work/garden/roadmap"]
 }
 ```
 
@@ -37,6 +40,8 @@ pull request: none
 ```
 
 `thread` is the title of the thread in the chat app, and it has to be the same, word for word. `state` is one of not started, in progress, ready for review, ready to deploy and completed. A roadmap only opens when it's a page inside the folders of `tickets` or `pages`. A pull request has to be a plain `https` address.
+
+`roadmaps` has the folders of your roadmap pages. The `index.html` in the first one opens first. The wall gives the `.html` pages of all these folders just as they are, so the links between them work. It doesn't hide lines there as it does on the cards, so keep passwords out of them. A link to a page in a folder you didn't list says that the page isn't there.
 
 If you want to give an agent a name of your own, write its thread id, a tab and the name on one line of `names.tsv`. Git leaves that file out too.
 
