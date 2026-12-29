@@ -9,7 +9,6 @@ const STATES = new Set(['not started', 'in progress', 'ready for review', 'ready
 const TICKET_KINDS = {'.md': 'text', '.txt': 'text'};
 const PAGE_KINDS = {...TICKET_KINDS, '.html': 'page', '.htm': 'page', '.pdf': 'page'}; // the browser only shows these and never runs them
 const LONGEST_TICKET = 64 << 10;
-const FIELD = /^([a-z ]+?)[^\S\n]*:[^\S\n]*(.*?)\s*$/gm;
 const ADDRESS = /^https:\/\/[\w.-]+(?:\/[\w.~-]+)+$/;
 
 // Reads every ticket and gives a function that takes the title of a thread and gives its ticket, or null when it has none.
@@ -31,13 +30,24 @@ function filesIn(folder) {
 }
 
 function readTicket(file, roots) {
-  const {size, mtimeMs} = fs.statSync(file);
+  const {size, mtimeMs} = fs.statSync(file, {throwIfNoEntry: false}) ?? {size: Infinity}; // it can go away while we read the others
   if (size > LONGEST_TICKET) return null;
-  const fields = Object.fromEntries([...fs.readFileSync(file, 'utf8').matchAll(FIELD)].map(([, name, value]) => [name, value]));
+  const fields = fieldsOf(file);
   if (!fields.entry || !fields.thread) return null;
   const state = (fields.state ?? '').toLowerCase(), pull = fields['pull request'] ?? '';
   return {thread: plain(fields.thread), written: mtimeMs, ticket: {name: hideSecrets(fields.entry), state: STATES.has(state) ? state : '',
     opens: {ticket: file, roadmap: allowed(fields.roadmap ?? '', roots, PAGE_KINDS), pull: ADDRESS.test(pull) ? pull : ''}}};
+}
+
+// Gives the fields by their names. A file we can't read has none, so one closed ticket doesn't stop the wall.
+function fieldsOf(file) {
+  try {
+    const lines = fs.readFileSync(file, 'utf8').split('\n').filter(line => line.includes(':'));
+    return Object.fromEntries(lines.map(line => [line.slice(0, line.indexOf(':')).trim(), line.slice(line.indexOf(':') + 1).trim()]));
+  } catch (error) {
+    if (error.code) return {};
+    throw error;
+  }
 }
 
 const plain = title => title.trim().replace(/\s+/g, ' ');

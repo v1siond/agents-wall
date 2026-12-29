@@ -62,6 +62,24 @@ describe('the tickets', () => {
     assert.equal(readTickets([], [])('Dig'), null);
   });
 
+  test("a ticket that can't be read leaves the others where they are", () => {
+    fs.chmodSync(ticket('closed.md', {entry: 'Closed'}), 0);
+    ticket('dig.md', {entry: 'Dig'});
+    assert.deepEqual([find('Closed'), find('Dig').name], [null, 'Dig']);
+  });
+
+  test('a long broken line in a ticket takes no time to read', () => {
+    fs.writeFileSync(path.join(folder, 'dig.md'), `${ticketText({entry: 'Dig'})}a${' '.repeat(60000)}b\n`);
+    const before = performance.now();
+    assert.equal(find('Dig').name, 'Dig');
+    assert.ok(performance.now() - before < 500);
+  });
+
+  test('a value keeps its own colons, and a line with spaces around it is still a field', () => {
+    fs.writeFileSync(path.join(folder, 'dig.md'), 'entry : Dig: the fourth bed  \r\nthread:Dig: the fourth bed\r\nstate:  Completed\r\n');
+    assert.deepEqual([find('Dig: the fourth bed').name, find('Dig: the fourth bed').state], ['Dig: the fourth bed', 'completed']);
+  });
+
   test('a key in the name of a ticket is hidden', () => {
     ticket('dig.md', {entry: 'password: hunter2x', thread: 'Dig'});
     assert.equal(find('Dig').name, HIDDEN);
