@@ -151,7 +151,7 @@ export class Wall {
   // `what` is the ticket itself, its roadmap or its pull request.
   pageOf(key, what) {
     const opens = this.agents.get(key)?.ticket?.opens ?? {};
-    return Object.hasOwn(opens, what) ? opens[what] : '';
+    return Object.hasOwn(opens, what) ? tickets.openable(opens[what], [...this.tickets, ...this.pages]) : '';
   }
 
   linkOf(key) { return this.agents.get(key)?.link ?? ''; }

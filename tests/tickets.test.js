@@ -80,6 +80,18 @@ describe('the tickets', () => {
     assert.deepEqual([find('Dig: the fourth bed').name, find('Dig: the fourth bed').state], ['Dig: the fourth bed', 'completed']);
   });
 
+  test('a page and a file that is too long are no tickets', () => {
+    ticket('page.html', {entry: 'Page'});
+    ticket('long.md', {entry: 'Long', note: 'x'.repeat(64 << 10)});
+    ticket('dig.md', {entry: 'Dig'});
+    assert.deepEqual([find('Page'), find('Long'), find('Dig').name], [null, null, 'Dig']);
+  });
+
+  test('two spaces in a title count as one', () => {
+    ticket('dig.md', {entry: 'Dig', thread: 'Dig  bed 4'});
+    assert.equal(find('Dig bed  4').name, 'Dig');
+  });
+
   test('a key in the name of a ticket is hidden', () => {
     ticket('dig.md', {entry: 'password: hunter2x', thread: 'Dig'});
     assert.equal(find('Dig').name, HIDDEN);

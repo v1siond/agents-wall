@@ -408,6 +408,18 @@ describe('the server', () => {
     assert.deepEqual([shown, handed], [[path.join(place.tickets, 'dig.md'), roadmap, pull], []]);
   });
 
+  test('a roadmap that became a link to a file outside since our last look stays closed', async t => {
+    const {place, look, shown, post} = await serve(t), roadmap = path.join(place.pages, 'roadmap.html'), outside = path.join(place.root, 'outside.html');
+    [roadmap, outside].forEach(file => fs.writeFileSync(file, 'x'));
+    place.agent('digger', {status: 'running'});
+    place.ticket('dig', {entry: 'The digger', roadmap});
+    await look();
+    fs.rmSync(roadmap);
+    fs.symlinkSync(outside, roadmap);
+    assert.equal((await post('/ticket?id=t%3Adigger&what=roadmap')).status, 403);
+    assert.deepEqual(shown, []);
+  });
+
   test('the page can only name a card and one of the three things', async t => {
     const {place, look, shown, get, post} = await serve(t);
     place.agent('digger', {status: 'running'});
@@ -440,7 +452,7 @@ describe('the server', () => {
 
   test('a browser that is missing is told, and what is no page never reaches it', async () => {
     assert.match(await windows.openPage('https://code.example/pull/4', '/no/such/program'), /didn't open/);
-    for (const target of ['--flag', 'http://code.example/', 'https://code.example/a?b&c', 'calc.exe']) {
+    for (const target of ['--flag', 'http://code.example/', 'https://code.example/a?b&c', 'https://code.example/', 'calc.exe']) {
       await assert.rejects(windows.openPage(target, '/no/such/program'), /isn't a page/, target);
     }
   });
