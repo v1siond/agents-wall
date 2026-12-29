@@ -470,6 +470,17 @@ describe('the server', () => {
     assert.equal((await get((await get('/roadmap')).headers.location)).body, 'open');
   });
 
+  test('the first page opens when a listed folder is a link, and when the folders only share the root of the disk', async t => {
+    const {place, made, get} = await withRoadmap(t), listed = path.join(place.pages, 'listed'), all = path.join(place.pages, 'all');
+    fs.symlinkSync(all, listed);
+    for (const [folders, address] of [[[listed], '/roadmap/index.html'], [[all, '/not-there-either'], `/roadmap${all}/index.html`]]) {
+      made.roadmaps = folders;
+      const {location} = (await get('/roadmap')).headers;
+      assert.equal(location, address);
+      assert.equal((await get(location)).status, 200);
+    }
+  });
+
   test('a page is given as it is now, and nothing in it is changed', async t => {
     const {place, get, page} = await withRoadmap(t), text = '<script>const a = "é";</script>\npassword: hunter2x\n';
     page('all/index.html', text);
