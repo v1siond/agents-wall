@@ -16,6 +16,10 @@ const AT_ONCE = 3; // the agents need the processors more than the wall does
 // We throw this when the page can't show the file.
 export class Refused extends Error {}
 
+// The owner's own words and approvals never show, whichever way a file of that name is asked for.
+const isOwners = file => /^(?:owner-words.*|(?:decided|approved)\.md)$/is.test(path.basename(file));
+const isHidden = file => isSecretPath(file) || isOwners(file);
+
 const kindOf = file => path.extname(file).toLowerCase();
 
 function realPath(file) {
@@ -28,11 +32,11 @@ function realPath(file) {
 }
 
 // Gives the real file behind a path. We refuse it unless it's inside the roots and of one of the kinds, which are pictures and films
-// when none are given.
+// when none are given. With `null` any kind will do.
 export function servable(file, roots, kinds = KINDS) {
   if (!file.startsWith('/') || file.includes('\0')) throw new Refused('We need the full path of the file.');
   const real = realPath(file);
-  if (!Object.hasOwn(kinds, kindOf(real)) || isSecretPath(file) || isSecretPath(real)) throw new Refused('We only show pictures and films.');
+  if ((kinds && !Object.hasOwn(kinds, kindOf(real))) || isHidden(file) || isHidden(real)) throw new Refused('We only show pictures and films.');
   if (!roots.some(root => real.startsWith(root.replace(/\/*$/, '/')))) throw new Refused('This file is outside the folders of the work.');
   if (!fs.statSync(real, {throwIfNoEntry: false})?.isFile()) throw new Refused("We can't find this file.");
   return real;

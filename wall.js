@@ -9,6 +9,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { setImmediate as breath } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import * as linked from './linked.js';
 import * as pictures from './pictures.js';
 import * as roadmaps from './roadmaps.js';
 import * as sessions from './sessions.js';
@@ -27,6 +28,8 @@ const LINE_ENDS = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/;
 const POLICY = "default-src 'none'; img-src 'self'; media-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'";
 // A roadmap has its own scripts. The sandbox takes it out of the wall's own site, so they can't read the wall or open anything through it.
 const ROADMAP_POLICY = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'";
+// A page that a roadmap links to has its pictures, styles, scripts and fonts beside it, so it may also load those from the wall.
+const LINKED_POLICY = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src 'self' data:; media-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'";
 const ROADMAP = '/roadmap/';
 
 const seconds = () => Date.now() / 1000;
@@ -35,10 +38,10 @@ const seconds = () => Date.now() / 1000;
 export function readSettings(file) {
   try {
     const given = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const {tickets: ticketFolders = [], pages = [], roadmaps: roadmapFolders = [], project_roadmaps: ownRoadmaps = {}} = given; // a wall with no tickets doesn't need to name them
+    const {tickets: ticketFolders = [], pages = [], roadmaps: roadmapFolders = [], project_roadmaps: ownRoadmaps = {}, linked_files: linkedFiles = ''} = given; // a wall with no tickets doesn't need to name them
     return {sessions: folder(given.sessions), chatTool: folder(given.chat_tool), pictures: foldersOf(given.pictures, 'pictures'),
       tickets: foldersOf(ticketFolders, 'tickets'), pages: foldersOf(pages, 'pages'), roadmaps: foldersOf(roadmapFolders, 'roadmaps'),
-      projectRoadmaps: pagesOf(ownRoadmaps, 'project_roadmaps')};
+      projectRoadmaps: pagesOf(ownRoadmaps, 'project_roadmaps'), linkedFiles: folder(linkedFiles)};
   } catch (error) {
     throw new Error(`We can't read the folders from ${file} (${error.message}). The README shows what to write in it.`);
   }
@@ -63,7 +66,7 @@ function folder(name) {
 export class Wall {
   constructor(settings, names) {
     Object.assign(this, {sessionFiles: settings.sessions, chatTool: settings.chatTool, tickets: settings.tickets, pages: settings.pages, roadmaps: settings.roadmaps,
-      projectRoadmaps: settings.projectRoadmaps ?? {}, names});
+      projectRoadmaps: settings.projectRoadmaps ?? {}, linkedFiles: settings.linkedFiles ?? '', names});
     this.find = pictures.findIn(settings.pictures);
     this.started = Math.floor(seconds());
     this.environment = fs.readFileSync(path.join(this.chatTool, 'environment-id'), 'utf8').trim();
@@ -303,6 +306,20 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
   const roots = pictures.realRoots(folders);
   const askedFile = asked => pictures.servable(asked.get('path') ?? '', roots);
 
+  const giveLinked = (file, reply, range, missing) => {
+    const found = linked.linkedFile(wall.linkedFiles, file);
+    if (!found) return refuse(reply, 404, missing);
+    const kind = linked.kindOf(found);
+    // A page in the sandbox has no site of its own, so a browser only gives it a font that says anyone may use it.
+    if (kind.startsWith('font/')) reply.setHeader('Access-Control-Allow-Origin', '*');
+    giveFile(found, reply, RANGE.exec(range ?? ''), kind, 'no-store', linked.isOnlySeen(kind) ? POLICY : LINKED_POLICY);
+  };
+  // A file that's outside the folder of the roadmaps has its full path as its address, because a browser cuts a longer link short.
+  const outside = (reply, range, address) => {
+    const file = wordsOf(address);
+    giveLinked(roadmaps.isBeside(wall.roadmaps, file) ? '' : file, reply, range, "There's no page at this address.");
+  };
+
   const pages = {
     '/': (asked, reply) => answer(reply, 200, fs.readFileSync(path.join(HERE, 'wall.html')), 'text/html; charset=utf-8'),
     '/cards.json': (asked, reply) => {
@@ -323,8 +340,9 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
       const name = wordsOf(address.slice(ROADMAP.length)), page = roadmaps.pageOf(wall.roadmaps, name);
       if (page) return answer(reply, 200, fs.readFileSync(page), 'text/html; charset=utf-8', 'no-store', ROADMAP_POLICY);
       const drawing = roadmaps.drawingOf(wall.roadmaps, name, roots);
-      if (!drawing) return refuse(reply, 404, "The wall doesn't open this file. It only opens the roadmap's own pages, and the pictures and films the cards may show.");
-      giveFile(drawing, reply, RANGE.exec(range ?? ''));
+      if (drawing) return giveFile(drawing, reply, RANGE.exec(range ?? ''));
+      const file = roadmaps.placeOf(wall.roadmaps, name);
+      giveLinked(roadmaps.isBeside(wall.roadmaps, file) ? file : '', reply, range, "The wall doesn't open this file. It only opens the roadmap's own pages, the files they link to, and the pictures and films the cards may show.");
     },
     '/file': (asked, reply, range) => giveFile(askedFile(asked), reply, RANGE.exec(range ?? '')),
   };
@@ -351,8 +369,8 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
     if (!own.includes(request.headers.host)) return refuse(reply, 403, 'This page only opens on this machine.');
     const [, address, query] = /^([^?#]*)\??([^#]*)/.exec(request.url);
     const route = address.startsWith(ROADMAP) ? ROADMAP : address;
-    if (!Object.hasOwn(routes, route)) return refuse(reply, 404, "There's no page at this address.");
     try {
+      if (!Object.hasOwn(routes, route)) return outside(reply, request.headers.range, routes === pages ? address : '');
       await routes[route](new URLSearchParams(query), reply, request.headers.range, address);
     } catch (error) {
       if (reply.headersSent) return reply.destroy();
@@ -363,13 +381,13 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
   return server;
 }
 
-function giveFile(source, reply, part) {
+function giveFile(source, reply, part, kind = pictures.KINDS[path.extname(source).toLowerCase()], keep = 'max-age=60', policy = POLICY) {
   const {size} = fs.statSync(source), first = part ? Number(part[1]) : 0;
   const last = part?.[2] ? Math.min(Number(part[2]), size - 1) : size - 1;
   if (first > last) return refuse(reply, 416, 'The file ends before the part you asked for.');
   if (part) reply.setHeader('Content-Range', `bytes ${first}-${last}/${size}`);
   reply.setHeader('Accept-Ranges', 'bytes');
-  reply.writeHead(part ? 206 : 200, headers(pictures.KINDS[path.extname(source).toLowerCase()], last - first + 1, 'max-age=60'));
+  reply.writeHead(part ? 206 : 200, headers(kind, last - first + 1, keep, policy));
   pipeline(fs.createReadStream(source, {start: first, end: last}), reply, () => {}); // the page may leave before the file is sent whole
 }
 
