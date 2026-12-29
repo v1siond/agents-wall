@@ -769,6 +769,13 @@ describe('the server', () => {
     assert.deepEqual(await leads(), ['/roadmap/garden/plans/index.html', 200]);
   });
 
+  test('a listed page in a folder of the roadmaps may load what is beside it too', async t => {
+    const {get, near, name} = await withLinks(t), policy = async page => (await get(`/roadmap/${page}`)).headers['content-security-policy'];
+    name(near('garden/plans/index.html'));
+    assert.match(await policy('garden/plans/index.html'), /^sandbox [^;]*; default-src 'none'; img-src 'self' data:/);
+    assert.match(await policy('all/index.html'), /^sandbox [^;]*; default-src 'none'; img-src data:/);
+  });
+
   test('a page is given as it is now, and nothing in it is changed', async t => {
     const {place, get, page} = await withRoadmap(t), text = '<script>const a = "é";</script>\npassword: hunter2x\n';
     page('all/index.html', text);

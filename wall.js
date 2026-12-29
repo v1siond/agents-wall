@@ -342,9 +342,9 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
       // A film is asked for in many parts, so we look for it before we list the pages.
       const name = wordsOf(address.slice(ROADMAP.length)), drawing = roadmaps.drawingOf(wall.roadmaps, name, roots);
       if (drawing) return giveFile(drawing, reply, RANGE.exec(range ?? ''));
-      const page = roadmaps.pageOf(wall.roadmaps, name);
-      if (page) return answer(reply, 200, fs.readFileSync(page), 'text/html; charset=utf-8', 'no-store', ROADMAP_POLICY);
-      const file = roadmaps.placeOf(wall.roadmaps, name);
+      const page = roadmaps.pageOf(wall.roadmaps, name), file = roadmaps.placeOf(wall.roadmaps, name);
+      // A page that's on the list too may load what's beside it, so it goes out as a listed one.
+      if (page && !linked.linkedFile(wall.linkedFiles, file)) return answer(reply, 200, fs.readFileSync(page), 'text/html; charset=utf-8', 'no-store', ROADMAP_POLICY);
       giveLinked(roadmaps.isBeside(wall.roadmaps, file) ? file : '', reply, range, "The wall doesn't open this file. It only opens the roadmap's own pages, the files they link to, and the pictures and films the cards may show.");
     },
     '/file': (asked, reply, range) => giveFile(askedFile(asked), reply, RANGE.exec(range ?? '')),
