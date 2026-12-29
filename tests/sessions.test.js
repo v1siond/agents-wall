@@ -48,58 +48,58 @@ function place(t) {
 }
 
 describe('one line of a session file', () => {
-  test('own words carry their time, model and place', () => {
+  test('what the agent says comes with its time, its model and its place', () => {
     const event = read(said('The roof is drawn.', 5));
     assert.deepEqual([event.text, event.time, event.model, event.offset], ['The roof is drawn.', at(5), 'maker-model-5-6', 40]);
   });
 
-  test('a result gives its time and none of its content', () => {
+  test('we take the time of a result and none of its content', () => {
     const event = read(result('the content of a file /art/a.png', 7));
     assert.deepEqual([event.time, event.text, event.refs], [at(7), '', []]);
   });
 
-  test('a message to another agent is its own words', () => {
+  test("a message to another agent counts as the agent's own words", () => {
     assert.equal(read(called('mcp__t3-code__t3_thread_send', {message: 'The shot is ready', threadId: 'x'})).text, 'The shot is ready');
   });
 
-  test('a key is hidden in words and in messages', () => {
+  test('we hide a key in what the agent says and in its messages', () => {
     for (const event of [said('Done.\npassword: hunter2hunter2'),
       called('mcp__t3-code__t3_thread_send', {message: 'Done.\npassword: hunter2hunter2'})]) {
       assert.equal(read(event).text, `Done.\n${HIDDEN}`);
     }
   });
 
-  test('a command is never shown as text', () => {
+  test('we never show a command as text', () => {
     assert.equal(read(called('Bash', {command: 'cat notes.txt'})).text, '');
   });
 
-  test('thinking and notices of the program are left out', () => {
+  test("we leave out thinking and the program's own notices", () => {
     assert.equal(read(assistant({type: 'thinking', thinking: 'hm'})).text, '');
     assert.equal(read(said('API Error', 0, '<synthetic>')).text, '');
   });
 
-  test('a read picture is named whole', () => {
+  test('a picture the agent read keeps its whole name', () => {
     assert.deepEqual(read(called('Read', {file_path: '/art/row 4 (b).png'})).refs, [['/art/row 4 (b).png']]);
   });
 
-  test('a damaged line is skipped', () => {
+  test('we skip a damaged line', () => {
     assert.equal(sessions.readLine(Buffer.from('{"type":"assistant","mess'), 0), null);
     assert.ok(read(said('whole')));
   });
 });
 
 describe('the pictures a command names', () => {
-  test('a relative name is looked up where the command went', () => {
+  test('we look for a relative name in the folder the command went to', () => {
     const refs = sessions.pictureRefs('cd /art && node draw.js --out film/12.png', '/work');
     assert.deepEqual(refs[0].slice(0, 2), ['/art/film/12.png', '/work/film/12.png']);
   });
 
-  test('variables are filled in', () => {
+  test('we fill in the variables', () => {
     const refs = sessions.pictureRefs('W=/art/mends; montage "$W/a.png" ${W}/b.jpg', '/work');
     assert.deepEqual(refs.map(ref => ref[0]), ['/art/mends/b.jpg', '/art/mends/a.png']);
   });
 
-  test('a name with an unknown part is left out', () => {
+  test("we leave out a name with a part we don't know", () => {
     assert.deepEqual(sessions.pictureRefs('ls $X/a.png film/*.png film/{n}.png b.png', '/work'), [['/work/b.png']]);
   });
 });
@@ -107,7 +107,7 @@ describe('the pictures a command names', () => {
 describe('what never shows', () => {
   const allHidden = lines => lines.forEach(line => assert.equal(sessions.hideSecrets(line), HIDDEN, line));
 
-  test('a line with a key is hidden and the others stay', () => {
+  test('we hide a line with a key and keep the others', () => {
     for (const secret of [
     "sk-test-key03-abcdefghijklmnop", "ghp_a1B2a1B2a1B2a1B2a1B2a1B2a1B2a1B2a1B2", "password: hunter2hunter2",
     "Authorization: Bearer abcdefgh12345678", "postgres://ana:hunter2@localhost/db",
@@ -117,7 +117,7 @@ describe('what never shows', () => {
     }
   });
 
-  test('the common ways to write a password are hidden', () => {
+  test('we hide the common ways to write a password', () => {
     allHidden([
     "AWS_SECRET_ACCESS_KEY=ab/cd+ef/gh12", "SECRET_KEY=abcd1234efgh", "**Password:** hunter2hunter2", "API_KEY_PROD=abcd1234",
     "PRIVATE_KEY=abcd1234", "DB_PASS=abcd12", "passphrase: open the door", "Authorization: Basic ZW9uOmh1bnRlcg==",
@@ -139,7 +139,7 @@ describe('what never shows', () => {
   ]);
   });
 
-  test('a line that names a secret is hidden whatever follows', () => {
+  test('we hide a line that names a secret, whatever comes after', () => {
     allHidden([
     "password plumtree", "{\"password\": \"pw1\"}", "plumtree is the password", "I changed the password to plumtree",
     "db_pw=plumtree88", "the 2FA code is 482915", "code: 482915", "login: ana / plumtree", "creds: ana / plumtree",
@@ -157,7 +157,7 @@ describe('what never shows', () => {
   ]);
   });
 
-  test('a value below the word that names it is hidden', () => {
+  test('we hide a value below the word that names it', () => {
     for (const text of [
     "Password:\n```\nplumtree88\n```", "Password:\n\nplumtree88", "| user | password |\n|---|---|\n| ana | plumtree88 |",
     "\"password\":\n  \"plumtree88\"", "The password is\nplumtree88",
@@ -170,7 +170,7 @@ describe('what never shows', () => {
     }
   });
 
-  test('only the whole id of a thread is let through in a link', () => {
+  test('in a link only the whole id of a thread gets through', () => {
     const start = '[P](t3-thread://v2/56565656-aaaa-4bbb-8ccc-787878787878/';
     const helper = 'thread:subagent:a1b2c3d4e5f607182';
     const launched = 'thread%3Adelegated-task%3Acommand%253Amcp%253A33333333-aaaa-4bbb-8ccc-444444444444'
@@ -191,7 +191,7 @@ describe('what never shows', () => {
     }
   });
 
-  test('an everyday word beside a value is hidden', () => {
+  test('we hide an everyday word that has a value beside it', () => {
     allHidden([
     "ASIAQ7ZXN4RTPL2WVB8K", "sbp_9f8e7d6c5b4a39281706f5e4d3c2b1a0c3d2e1f0", "sntryu_9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c",
     "NRAK-Q7ZXN4RTPL2WVB8KH3MD6YC9SJF", "HRKU-90909090-aaaa-4bbb-8ccc-121212121212", "SSHPASS=quartzotter88", "KEY=quartz88",
@@ -209,7 +209,7 @@ describe('what never shows', () => {
   ]);
   });
 
-  test('a value alone below a line about a secret is hidden', () => {
+  test('we hide a value that is alone below a line about a secret', () => {
     for (const text of [
     "Key:\nquartz88", "The Stripe key:\n```\nquartz88\n```", "PIN:\n4821", "The PIN is\n4821", "The code is:\n482915",
     "Login\nquartz88", "| site | key |\n|---|---|\n| shop | quartz88 |", "## Credentials\n\nana\nquartz88",
@@ -221,11 +221,11 @@ describe('what never shows', () => {
     }
   });
 
-  test('the whole block below a line that waits for its value is hidden', () => {
+  test('we hide the whole block below a line that ends before its value', () => {
     assert.equal(sessions.hideSecrets('Passphrase:\nblue horse in the barn\nand a hill\n\nThe roof is drawn'), `${HIDDEN}\n${HIDDEN}\n${HIDDEN}\n\nThe roof is drawn`);
   });
 
-  test('a very long word costs no time', () => {
+  test("a very long word doesn't slow us down", () => {
     const start = process.cpuUsage();
     for (const word of ['x '.repeat(100000), ('.'.repeat(499) + ' ').repeat(400), 'so ' + '`'.repeat(100000), 'cd a;'.repeat(40000),
       'a'.repeat(60) + ' is long', 'key ' + '1'.repeat(60) + 'x', 'key a' + '-'.repeat(60), 'a.'.repeat(100000), '.'.repeat(200000), '_key'.repeat(50000), 'token'.repeat(40000), 'a'.repeat(60000), 'a_'.repeat(30000),
@@ -237,17 +237,17 @@ describe('what never shows', () => {
     assert.ok(process.cpuUsage(start).user < 5e6);
   });
 
-  test('a private key is hidden whole', () => {
+  test('we hide a private key whole', () => {
     const shown = sessions.hideSecrets('a\n-----BEGIN RSA PRIVATE KEY-----\nabc\ndef\n-----END RSA PRIVATE KEY-----\nb');
     assert.ok(!shown.includes('abc'));
     assert.ok(shown.startsWith('a\n') && shown.endsWith('\nb'));
   });
 
-  test('a line that names a secret path is hidden', () => {
+  test('we hide a line that names a secret path', () => {
     assert.ok(!sessions.hideSecrets('the file /app/.env says DB=1').includes('DB=1'));
   });
 
-  test('ordinary work stays readable', () => {
+  test('the ordinary work stays easy to read', () => {
     for (const line of [
     "Commit 1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b is on the branch", "The clean keys lie in /art/garden/rough-keys/12.png",
     "Second pass: the roof is drawn again", "Third pass: 12 of 84 frames", "The token was not needed",
@@ -277,7 +277,7 @@ describe('what never shows', () => {
     }
   });
 
-  test('secret paths', () => {
+  test('which paths are secret', () => {
     for (const name of [
     "/a/.env", "/a/.envrc", "/a/.env.local/x.png", "/a/prod.env", "/a/secrets/x.png", "/a/server.pem", "/a/my-token.png",
     "/a/.ssh/id_rsa",
@@ -297,18 +297,18 @@ describe('what never shows', () => {
     }
   });
 
-  test('a password in another alphabet is hidden', () => {
+  test('we hide a password in another alphabet', () => {
     allHidden(['Моя парольная фраза, пароль: кварц', 'password é8ñandú9', 'contraseña：ciruelo', 'the PİN is 4821', 'the key ıs Vb7Kq2Zx9L']);
   });
 });
 
-test('the first sentence comes without the note of the chat tool', () => {
+test('we take the first sentence without the note of the chat app', () => {
   assert.equal(sessions.firstSentence('[T3 Code: the agent in T3 thread "a.b" sent this message, not the user.]\n\nDraw the roof. Then stop.'),
     'Draw the roof');
 });
 
 describe('reading a file', () => {
-  test('lines come back from the end with their places', t => {
+  test('the lines come from the end, each with its place', t => {
     const {file, write} = place(t);
     write(said('one'), said('two'.repeat(900000)), said('three'));
     const lines = [...sessions.linesBack(file, sessions.wholeEnd(file))];
@@ -317,7 +317,7 @@ describe('reading a file', () => {
     assert.ok(lines.every(([start, line]) => raw.subarray(start, start + line.length).equals(line)));
   });
 
-  test('a half written last line waits', t => {
+  test('we leave a last line that is half written for later', t => {
     const {file} = place(t);
     fs.writeFileSync(file, packed(said('one')) + '\n' + packed(said('two')));
     assert.equal(sessions.wholeEnd(file), packed(said('one')).length + 1);
@@ -329,7 +329,7 @@ describe('the end of a thread', () => {
   const texts = stream => stream.entries.map(entry => entry.text);
   const shown = stream => stream.entries.map(entry => [entry.text, entry.pictures.map(one => one.path)]);
 
-  test('the end of the thread in the order it came', t => {
+  test('the end of the thread shows in the order it was written', t => {
     const {write, stream} = place(t), count = sessions.CARD_ENTRIES + 3;
     write(task('Draw.'), ...Array.from({length: count}, (_, n) => said(`text ${n}`, n)), result('done', 40));
     const found = stream();
@@ -337,7 +337,7 @@ describe('the end of a thread', () => {
     assert.deepEqual([found.active, found.model], [at(40), 'maker-model-5-6']);
   });
 
-  test('words and pictures stand together in order', t => {
+  test('words and pictures come together, in order', t => {
     const {root, picture, write, stream} = place(t);
     const first = picture('1.png'), second = picture('2.png'), film = picture('film.mp4');
     write(said('I look at the roof.', 1), called('Read', {file_path: first}, 2), said('Now the door.', 3),
@@ -346,7 +346,7 @@ describe('the end of a thread', () => {
     assert.deepEqual(shown(stream()), [['I look at the roof.', []], ['', [first]], ['Now the door.', []], ['', [first, second, film]]]);
   });
 
-  test('a title wins over the task and the newest title wins', t => {
+  test('a title wins over the task, and the newest title wins over the others', t => {
     const {write, stream} = place(t);
     write(task('Draw the roof. Stop.'), said('a'));
     assert.equal(stream().name, 'Draw the roof');
@@ -354,7 +354,7 @@ describe('the end of a thread', () => {
     assert.equal(stream().name, 'Roof of the barn');
   });
 
-  test('new lines are followed', t => {
+  test('new lines show up as they come in', t => {
     const {write, append, stream} = place(t);
     write(task('Draw.'), said('one', 1));
     const found = stream();
@@ -365,7 +365,7 @@ describe('the end of a thread', () => {
     assert.equal(found.refresh(), false);
   });
 
-  test('a file written again from the start is read again', t => {
+  test("we read a file again when it's written again from the start", t => {
     const {write, stream} = place(t);
     write(task('Draw.'), said('one '.repeat(50)));
     const found = stream();
@@ -374,7 +374,7 @@ describe('the end of a thread', () => {
     assert.deepEqual(texts(found), ['new']);
   });
 
-  test('a picture named before it is made shows once it exists', t => {
+  test('a picture named before it was made shows once it exists', t => {
     const {root, picture, write, append, stream} = place(t);
     write(called('Bash', {command: 'convert in out/late.png'}, 1, root));
     const found = stream();
@@ -386,8 +386,8 @@ describe('the end of a thread', () => {
   });
 });
 
-describe('the pictures the page may show', () => {
-  test('a picture inside is given and the rest is refused', t => {
+describe('the pictures the page can show', () => {
+  test('we give a picture inside the folders and refuse the rest', t => {
     const {root, picture} = place(t), art = path.join(root, 'art'), inside = picture('art/a.png'), outside = picture('b.png');
     assert.equal(pictures.servable(inside, [art]), inside);
     fs.symlinkSync(outside, path.join(art, 'link.png'));
@@ -397,7 +397,7 @@ describe('the pictures the page may show', () => {
     }
   });
 
-  test('only a real picture gives a small copy', async t => {
+  test('only a real picture gets a small copy', async t => {
     const {root} = place(t), outside = path.join(root, 'outside.png'), drawing = path.join(root, 'drawing.png');
     execFileSync('convert', ['-size', '40x40', 'xc:red', outside]);
     fs.writeFileSync(drawing, '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
@@ -410,7 +410,7 @@ describe('the pictures the page may show', () => {
     }
   });
 
-  test('a playlist named as a film shows nothing and a film shows its first frame', async t => {
+  test("a playlist with a film's name shows nothing, and a film shows its first frame", async t => {
     const {root} = place(t), film = path.join(root, 'film.mp4'), playlist = path.join(root, 'list.mp4');
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x48:d=0.2', film]);
     fs.writeFileSync(playlist, 'ffconcat version 1.0\nfile film.mp4\n');

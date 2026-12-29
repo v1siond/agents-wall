@@ -1,7 +1,7 @@
-// Reads the session files of the agents: what each one wrote and which pictures it named.
+// Reads the session files of the agents, to find what each one wrote and which pictures it named.
 //
-// A session file grows to gigabytes, so it is read from the end and then followed from the last place read.
-// An entry's id is the byte its line starts at, which never changes.
+// A session file can grow to gigabytes, so we read it from the end and then follow it from the last place we read. An entry's
+// id is the byte where its line starts, which never changes.
 import fs from 'node:fs';
 
 const CHUNK = 1 << 20;
@@ -16,8 +16,8 @@ const MOVES_PER_COMMAND = 50;
 const LONGEST_NAME = 140;
 const LONGEST_LINE = 20000;
 
-// JavaScript's own \w, \b, \d and \s know the English letters only, and a password can stand beside a word of any language.
-// So the patterns are written the short way and widened here. A name in angle brackets stands for one of the PARTS.
+// JavaScript's own \w, \b, \d and \s only know the English letters. A password can come next to a word in any language. So we
+// write the patterns the short way and widen them here. A name in angle brackets stands for one of the PARTS.
 const LETTER = '\\p{L}\\p{N}_';
 const SPACE = '\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
 const INSIDE = {'\\w': LETTER, '\\d': '\\p{Nd}', '\\s': SPACE};
@@ -39,7 +39,7 @@ function widened(source) {
   });
 }
 
-// One pattern out of several, any of which may be found.
+// Joins several patterns into one that finds any of them.
 function anyOf(flags, ...patterns) {
   const source = patterns.map(one => one.source).join('|').replace(/<([A-Z_]+)>/g, (_, name) => PARTS[name].source);
   return new RegExp(widened(source), flags + 'u');
@@ -55,8 +55,8 @@ const KEY_SHAPES = anyOf('i',
   /PuTTY-User-Key|\bssh-(?:rsa|ed25519)\b|:\/\/[^\s@]{0,300}[^\s@/]@|\b\w{1,30}:[^\s@/:]{4,60}@[\w-]/,
   /[?&](?:sig|signature|key|code|auth|access|t)=[^\s&]{6}|:\d{2,5}:\w+:\w+:\S|\s-u\s?[^\s:]{1,80}:\S|--user[\s=]|\bsudo\s+-S/,
   /\b(?:mysql\w*|sshpass|psql)\b[^\n]{0,80}\s-p/);
-// The forms of writing a secret have no end, so a line that names one is hidden whatever follows. Only the phrases in
-// NO_SECRET are taken out first: they are complete, so nothing can stand between their words.
+// There's no end to the ways of writing a secret, so we hide any line that names one, whatever comes after it. We only take out
+// the phrases in NO_SECRET first. They're complete, so nothing can stand between their words.
 const SECRET_WORD = anyOf('i',
   /p\s?a\s?s\s?s[\s*_-]{0,3}w\s?o\s?r\s?d|passwd|pass[\s_-]?(?:phrase|code|key)\b|passwort|kennwort|\bsenha\b|\bпароль/,
   /\bsign(?:ed)?[ -]in\b[^\n]{0,40}\d|(?:\b\w{0,20}(?:_|DB|SSH|SMTP))pass\s?=|\w[a-z]Pass\b|\buser\w{0,10}\s?:[^\n]{0,40}\/|\bPIN\b\s?(?:is\b|:|=)|_PIN\b/,
@@ -70,7 +70,7 @@ const UPPER_KEY = anyOf('',
   /\b[A-Z]{2,}(?:_[A-Z]+)+=["']?(?=[a-z-]{0,40}\d)(?=\d{0,40}[a-z])[\w-]{6,}|\b(?:[a-z]+Key|KEY)\s?[:=]/,
   /\b(?!The|This|That|Each|Every|No|A|Next|Last|First|New|One)[A-Z][a-z]+ key (?:is|was)\b|[A-Z0-9]_KEYS?(?![a-z])/,
   /\bBasic\s+(?=[\w+/]{0,80}(?:[a-z][A-Z]|\d))[\w+/]{8,}/);
-// "Key" and "code" are everyday words of the work, so only a value right beside them that looks like one counts.
+// We say "key" and "code" all day in this work, so they only count when something right beside them looks like a real one.
 const BESIDE_KEY = anyOf('i',
   /\bkey\b(?:\s+(?:for|of|to)\s+\w{1,30})?<MARKS>(?:(?:is|was)\b<MARKS>)?(?!<COMMIT>)(?:<MIXED>[A-Za-z0-9]{10,}|\d{16,})/,
   /\bcode\b<MARKS>(?:(?:is|was)\b<MARKS>)?(?!<COMMIT>[^\d])(?:\d{4,}\b|(?=[\w-]{0,40}\d)(?-i:[A-Z0-9-]{6,})\b)/);
@@ -83,11 +83,11 @@ const NO_SECRET = anyOf('gi',
   /\b(?:opened|read|used|printed)\sno\s<THINGS><PHRASE_END>/,
   /\bthe\s(?:API\s)?<THINGS>\s(?:was|were|is)\s(?:(?:not|never)\s<DONE_TO>|(?:hidden|masked|missing)(?:\snow)?)\b<PHRASE_END>/);
 const AWAITS_VALUE = anyOf('i', /(?:[:=|{(,`]|\b(?:is|was)|passwords?|tokens?|secrets?|keys?)["'*`\s]*$/);
-// The ids the chat tool gives its threads are long and mixed, as a key is. Anything else inside a link is read as words.
+// The ids the chat app gives its threads are long and mixed, the same as a key. We read anything else inside a link as words.
 const THREAD_LINK = anyOf('g', /\b(?:t3-thread:\/\/v\d|t3code:\/\/threads)\/<UUID>\/(?:<UUID>|thread<MARK>subagent<MARK>[0-9a-f]{17}|thread<MARK>delegated-task<MARK>command<MARK>mcp<MARK><UUID><MARK>delegate-task<MARK><UUID>)(?=[\s)\]>"'`,;]|\.?(?:\s|$))/);
-// In a repeated group each run of letters or digits must end before the next begins, or one long word is cut in every way there is.
-// "Key", "pass", "pin" and "code" are said all day about drawings, so a line with one is hidden when it also holds a word
-// of letters and digits that isn't a name of the work or a file.
+// In a repeated group, each run of letters or digits has to end before the next one begins, or the pattern tries every way
+// there is to cut one long word. We say "key", "pass", "pin" and "code" all day about drawings, so we hide a line with one of
+// them when it also has a word of letters and digits that isn't a name from the work or a file.
 const EVERYDAY = anyOf('i', /\b(?:keys?|pass|pins?|codes?|tokens|wi-?fi)\b/);
 const VALUE_WORD = whole('i', /(?=[a-z-]{0,60}\d)(?=[\d-]{0,60}[a-z])[a-z0-9-]{6,}|(?=[a-z]+-[a-z]+-\d)[\w-]+/);
 const WORK_WORD = whole('i', /[0-9a-f]{7,40}/,
@@ -102,14 +102,14 @@ const LONG_WORD = /[A-Za-z0-9]{16,}|[A-Za-z0-9+/]{40,}/g;
 const DASHED_WORD = /[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+/g;
 const SMALL_KEY = anyOf('', /\b(?![0-9a-f]{40}\b)(?=[a-z]{0,60}\d)(?=\d{0,60}[a-z])[a-z0-9]{24,}\b/);
 const UNSEEN = /[\u00ad\u200b-\u200f\u2060\ufeff]/g;
-const TOO_LONG = anyOf('', /\S{500,}/); // no name or address of the work is longer, and a longer one can't be read through in time
+const TOO_LONG = anyOf('', /\S{500,}/); // no name or address in our work is this long, and we can't read through one in time
 const NO_NAME = anyOf('g', /\S{500,}|\.{4,}/);
 const WORD_ENDS = anyOf('', /[\s"'`<>|;,()\[\]]+/);
 const VALUE_ENDS = anyOf('', /[\s"'`<>|;,()\[\]=:*]+/);
 const EDGES = anyOf('g', /^\s+|\s+$/);
 const SECRET_NAMES = new Set(['secret', 'secrets', 'token', 'tokens', 'credential', 'credentials', 'rsa', 'ed25519', 'ecdsa', 'ssh', 'gnupg',
   'pem', 'pfx', 'keystore']);
-const KEY_FILE = /(?:private|api|ssh|access|secret)[^a-z0-9]?keys?(?![a-z])/u; // "key" alone is a key pose
+const KEY_FILE = /(?:private|api|ssh|access|secret)[^a-z0-9]?keys?(?![a-z])/u; // "key" alone means a key pose
 const SECRET_ENDINGS = ['.env', '.pem', '.key', '.p12', '.pfx', '.jks', '.keystore'];
 
 const PICTURE_WORD = anyOf('gi', /[^\s'"`<>|;,()\[\]=]{1,400}\.(?:jpe?g|png|webp|gif|mp4)\b/);
@@ -125,7 +125,7 @@ const TOOL_NOTE = anyOf('', /^\s*\[T3 Code:[^]*?\]\s*/);
 const SENTENCE_END = anyOf('', /[.!?:](?=\s|$)|\n/);
 const NOT_A_NUMBER = /"(?:[^"\\]|\\.)*"|-?\b(?:NaN|Infinity)\b/g;
 
-// The inputs of these tools are sentences the agent wrote to somebody.
+// What goes into these tools is something the agent wrote to somebody.
 const MESSAGES = {
   'mcp__t3-code__t3_thread_send': ['message', 'Message to another agent'],
   'mcp__t3-code__send_to_user': ['message', 'Message to the owner'],
@@ -137,7 +137,7 @@ const MESSAGES = {
 export function epoch(stamp) {
   const [year, month, day, hour, minute, second] = (STAMP.exec(stamp) ?? []).slice(1).map(Number);
   const time = Date.UTC(year, month - 1, day, hour, minute, second);
-  if (!(new Date(time).toJSON()?.startsWith(stamp))) throw new Error(`This is not a time: ${stamp}`);
+  if (!(new Date(time).toJSON()?.startsWith(stamp))) throw new Error(`This isn't a time: ${stamp}`);
   return time / 1000;
 }
 
@@ -169,11 +169,11 @@ const unquoted = text => text.replace(/(?:%[0-9a-f]{2})+/gi, run => Buffer.from(
 
 const isValue = word => VALUE_WORD.test(word) && !WORK_WORD.test(word);
 
-// Capitals, small letters and digits in one long word: a key, where a name or a commit has one or two of them.
+// A long word with capitals, small letters and digits is a key. A name or a commit only has one or two of the three.
 const isMixed = word => /[A-Z]/.test(word) && /[a-z]/.test(word) && /[0-9]/.test(word);
 
-// A line that names a secret can have its value below it. When it ends before the value, the next block goes with it, and
-// after any such line, so do the lines of a single word, a table or a fence.
+// When a line names a secret, the value can be below it. If the line ends before the value, we hide the next block too. After
+// any such line we also hide the lines that are a single word, a table or a fence.
 export function hideSecrets(text) {
   let waiting = false, inside = false, below = false;
   return text.replace(KEY_BLOCK, HIDDEN).split('\n').map(line => {
@@ -201,7 +201,7 @@ export function firstSentence(task) {
 
 const pictureWords = text => [...new Set((text.match(PICTURE_WORD) ?? []).reverse())];
 
-// The pictures of a shell command, the last named first, each with the places where it may lie.
+// Gives the pictures a shell command names, the last one first, each with the places where it could be.
 export function pictureRefs(given, cwd) {
   const command = given.replace(NO_NAME, ''), known = new Map();
   for (const [, name, , value] of command.matchAll(ASSIGNED)) known.set(name, filled(value, known));
@@ -220,7 +220,7 @@ export const namedInText = text => pictureWords(text.replace(NO_NAME, '')).filte
 
 const newEvent = (offset, given = {}) => ({offset, time: 0, text: '', label: '', model: '', title: '', agentName: '', refs: [], ...given});
 
-// The event of a line, or null when the line says nothing about the agent. The byte checks come first because most lines
+// Gives the event of a line, or null when the line says nothing about the agent. We check the bytes first because most lines
 // are copies of requests, megabytes long.
 export function readLine(line, offset) {
   if (line.includes('"type":"user"')) {
@@ -231,7 +231,7 @@ export function readLine(line, offset) {
   try {
     const raw = parsed(line);
     return Object.hasOwn(READERS, raw.type) ? READERS[raw.type](raw, offset) : null;
-  } catch { // a line that is damaged or has another shape
+  } catch { // the line is damaged or has another shape
     return null;
   }
 }
@@ -245,7 +245,7 @@ function lastStamp(line) {
   return null;
 }
 
-// Some lines carry NaN, which isn't JSON. It is read as nothing, so the words beside it still show.
+// Some lines have NaN, which isn't JSON. We read it as nothing, so the words beside it still show.
 function parsed(line) {
   const text = new TextDecoder('utf-8', {fatal: true}).decode(line);
   try {
@@ -268,7 +268,7 @@ function readAssistant(raw, offset) {
   if (typeof message.model === 'string') event.model = message.model;
   for (const block of needed(message, 'content', 'object')) {
     if (!block.type) throw new TypeError('type is missing');
-    BLOCKS[block.type]?.(event, block, raw.cwd || '/'); // thinking and any other block is not the agent's writing
+    BLOCKS[block.type]?.(event, block, raw.cwd || '/'); // we skip thinking and any other block, because the agent didn't write it to be read
   }
   event.text = hideSecrets(trimmed(event.text));
   return event;
@@ -306,7 +306,7 @@ const READERS = {
   'agent-name': (raw, offset) => newEvent(offset, {agentName: String(raw.agentName ?? '')}),
 };
 
-// The file, from its end and from a place
+// Reading the file, from its end or from a place
 
 function* opened(file, read) {
   const handle = fs.openSync(file);
@@ -322,9 +322,9 @@ function pieceAt(handle, place, size) {
   return piece.subarray(0, fs.readSync(handle, piece, 0, size, place));
 }
 
-// Whole lines with the byte each starts at, the last first. `end` is the start of a line or the end of the file.
+// Gives whole lines, the last one first, each with the byte where it starts. `end` is the start of a line or the end of the file.
 export const linesBack = (file, end) => opened(file, function* read(handle) {
-  let later = []; // the pieces of a line whose start is not read yet, the first piece first
+  let later = []; // the pieces of a line whose start we haven't read yet, in their order
   for (let place = end; place > 0;) {
     const size = Math.min(CHUNK, place);
     place -= size;
@@ -342,7 +342,7 @@ export const linesBack = (file, end) => opened(file, function* read(handle) {
   if (line.length) yield [0, line];
 });
 
-// Whole lines from a place on. A line that is still being written waits for the next time.
+// Gives whole lines from a place on. If a line is still being written, we leave it for the next time.
 export const linesForward = (file, start) => opened(file, function* read(handle) {
   let begun = [], lineStart = start;
   for (let place = start; ;) {
@@ -361,7 +361,7 @@ export const linesForward = (file, start) => opened(file, function* read(handle)
   }
 });
 
-// The place after the last whole line.
+// Gives the place right after the last whole line.
 export function wholeEnd(file) {
   const [end] = opened(file, function* read(handle) {
     for (let place = fs.fstatSync(handle).size; place > 0;) {
@@ -377,7 +377,7 @@ export function wholeEnd(file) {
 
 // The end of an agent's thread
 
-// The newest entries of one session file, kept up to date by reading only what was added.
+// Holds the newest entries of one session file. We keep them up to date by reading only what was added.
 export class Stream {
   constructor(file, find) {
     this.path = file;
@@ -388,14 +388,14 @@ export class Stream {
   clear() {
     this.readTo = this.active = 0;
     this.model = this.title = this.agentName = this.task = '';
-    this.kept = []; // oldest first, each event with its entry when it has one to show
+    this.kept = []; // the oldest first, each event with its entry if it has one to show
   }
 
   get name() { return hideSecrets(this.title || this.agentName || this.task); }
 
   get entries() { return this.kept.map(({entry}) => entry).filter(Boolean).slice(-CARD_ENTRIES); }
 
-  // Reads what is new and says whether there was any.
+  // Reads what's new and says whether there was anything.
   refresh() {
     const {size} = fs.statSync(this.path);
     if (size === this.readTo) return false;
@@ -406,7 +406,7 @@ export class Stream {
     return true;
   }
 
-  // The task the agent was given and its first title stand at the start of the file.
+  // The task we gave the agent and its first title are at the start of the file.
   readHead() {
     for (const [offset, line] of linesForward(this.path, 0)) {
       if (this.task || offset > HEAD_BYTES) return;
@@ -456,17 +456,17 @@ export class Stream {
 
   withEntry(event) { return event.text || event.refs.length ? [{event, entry: entryOf(event, this.find)}] : []; }
 
-  // A command names a picture before the picture exists, so the last minutes are looked up at every change.
+  // A command names a picture before the picture exists, so at every change we look again for the pictures of the last few minutes.
   lookedUpAgain({event, entry}) {
     if (!event.refs.length || this.active - event.time > MADE_WITHIN_SECONDS) return {event, entry};
     return {event, entry: entryOf(event, this.find)};
   }
 }
 
-// The words and pictures of an event, or null when it has no words and none of its pictures exists.
+// Gives the words and pictures of an event, or null when it has no words and none of its pictures exist.
 function entryOf(event, find) {
   const found = new Map();
-  for (const ref of event.refs) { // the last named comes first
+  for (const ref of event.refs) { // the last one named comes first
     const picture = find(ref);
     if (picture && !found.has(picture.path)) found.set(picture.path, picture);
     if (found.size === ENTRY_PICTURES) break;

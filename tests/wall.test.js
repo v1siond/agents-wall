@@ -33,8 +33,8 @@ const byId = found => Object.fromEntries(found.agents.map(agent => [agent.id, ag
 const each = (found, pick) => Object.fromEntries(found.agents.map(agent => [agent.id, pick(agent)]));
 const cardsOf = found => Object.keys(found.cards).sort();
 
-describe('a look at every agent', () => {
-  test('every agent is listed and only those at work carry their thread', async t => {
+describe('looking at every agent', () => {
+  test('we list every agent and only send the threads of those at work', async t => {
     const {place, look} = begin(t);
     place.agent('manager');
     place.agent('director', {parent: 'manager'});
@@ -46,10 +46,10 @@ describe('a look at every agent', () => {
       't:painter': ['working', 't:director', 't:director'], 't:old': ['done', 't:old', null]});
     assert.deepEqual(cardsOf(found), ['t:director', 't:manager', 't:painter']);
     assert.equal(byId(found)['t:painter'].opens, true);
-    assert.ok(!JSON.stringify(found).includes('t3code:'), 'a page that holds the link makes the browser ask first');
+    assert.ok(!JSON.stringify(found).includes('t3code:'), 'if the page has the link, the browser asks first');
   });
 
-  test('an opened thread carries its past and is dropped once closed', async t => {
+  test("a thread we open shows what it wrote before, and we drop it once it's closed", async t => {
     const {place, made, look} = begin(t);
     place.agent('old');
     assert.deepEqual(cardsOf(await look()), []);
@@ -59,7 +59,7 @@ describe('a look at every agent', () => {
     assert.deepEqual(cardsOf(await look('t:old')), ['t:old']);
   });
 
-  test('the page gets only what changed since it asked', async t => {
+  test('the page only gets what changed since it last asked', async t => {
     const {place, made, look} = begin(t);
     place.agent('one', {status: 'running'});
     place.agent('two', {status: 'running'});
@@ -70,7 +70,7 @@ describe('a look at every agent', () => {
     assert.deepEqual(cardsOf(made.snapshot(seen, 5)), ['t:one', 't:two']);
   });
 
-  test('an agent the chat tool does not know works when it wrote in two minutes', async t => {
+  test("an agent the chat app doesn't know counts as working if it wrote in the last two minutes", async t => {
     const {place, look} = begin(t);
     place.session('fresh', {age: 60});
     place.session('quiet', {age: 180});
@@ -81,21 +81,21 @@ describe('a look at every agent', () => {
     assert.deepEqual([agents['agent-a1'].parent, agents.fresh.name], ['fresh', 'Task of fresh']);
   });
 
-  test('an unknown agent with a working helper waits', async t => {
+  test("an agent the chat app doesn't know is waiting while its helper works", async t => {
     const {place, look} = begin(t);
     place.session('parent', {age: 600});
     place.session('parent/subagents/agent-a1', {age: 10});
     assert.equal(byId(await look()).parent.state, 'waiting');
   });
 
-  test('a name by hand wins and a bad byte in the file does no harm', async t => {
+  test('the name we gave by hand wins, and a bad byte in the file does no harm', async t => {
     const {place, look} = begin(t);
     place.agent('one');
     fs.writeFileSync(place.names, Buffer.from('# note\nt:one\tAnimaci\u00f3n\n', 'latin1'));
     assert.ok(byId(await look())['t:one'].name.startsWith('Animaci'));
   });
 
-  test('a key in a title or a task is hidden', async t => {
+  test('we hide a key in a title or in a task', async t => {
     const {place, made, look} = begin(t);
     place.agent('password: hunter2x');
     place.session('lone');
@@ -105,7 +105,7 @@ describe('a look at every agent', () => {
     assert.deepEqual([...new Set((await look()).agents.map(one => one.name))], [HIDDEN]);
   });
 
-  test("a card that can't be read is told and the others go on", async t => {
+  test("we say which card we can't read and go on with the others", async t => {
     const {place, made, look} = begin(t), read = made.readCard.bind(made), now = Date.now() / 1000;
     place.agent('one', {status: 'running'});
     place.agent('two', {status: 'running'});
@@ -120,7 +120,7 @@ describe('a look at every agent', () => {
     assert.match(found.trouble, /The two/);
   });
 
-  test("files that can't be read leave the other agents on the wall", async t => {
+  test("the other agents stay on the wall when we can't read a file", async t => {
     const {place, look} = begin(t);
     place.agent('one', {status: 'running'});
     place.session('closed');
@@ -131,7 +131,7 @@ describe('a look at every agent', () => {
     assert.ok(found.cards['t:one']);
   });
 
-  test('a session of an odd shape leaves the other agents on the wall', async t => {
+  test('the other agents stay on the wall when a session has an odd shape', async t => {
     const {place, look} = begin(t), now = Date.now() / 1000;
     place.agent('one', {status: 'running', text: 'half an emoji \ud83d'});
     place.write('null', [{type: 'user', message: {content: null}}], now);
@@ -143,7 +143,7 @@ describe('a look at every agent', () => {
     assert.equal(JSON.parse(wall.asJson(found)).cards['t:one'].entries[0].text, 'half an emoji ?');
   });
 
-  test('a model that is a number leaves the answer readable', async t => {
+  test('the page can still read the answer when the model is a number', async t => {
     const {place, look} = begin(t), file = place.file('two');
     place.agent('one', {status: 'running'});
     place.agent('two', {status: 'running'});
@@ -152,7 +152,7 @@ describe('a look at every agent', () => {
     assert.deepEqual([cards['t:two'].model, cards['t:two'].entries[0].text, Object.keys(cards).sort()], ['', 'hello', ['t:one', 't:two']]);
   });
 
-  test('a fault is told and the next look goes on', async t => {
+  test('we say what failed, and the next look works again', async t => {
     const {place, made, look} = begin(t), good = made.listAgents;
     place.agent('one', {status: 'running'});
     made.listAgents = () => { throw new RangeError('broken'); };
@@ -162,7 +162,7 @@ describe('a look at every agent', () => {
     assert.deepEqual([found.trouble, cardsOf(found)], ['', ['t:one']]);
   });
 
-  test('the answer is the one the first program of the wall gave for the same agents, card for card', async t => {
+  test('the answer is the same one the first program of the wall gave for the same agents, card for card', async t => {
     const {place, look} = begin(t, inventedWall);
     await look();
     const found = JSON.parse(wall.asJson(await look('t:idler', 'loose')).toString().replaceAll(place.root, '<root>'));
@@ -241,14 +241,14 @@ describe('the settings', () => {
     return wall.readSettings(file);
   };
 
-  test('the folders come from the file with the home folder filled in', t => {
+  test('the folders come from the file, with the home folder filled in', t => {
     process.env.WALL_ART = '/art';
     t.after(() => { delete process.env.WALL_ART; });
     assert.deepEqual(read(t, '{"sessions": "~/sessions", "chat_tool": "$HOME/tool", "pictures": ["$WALL_ART/a", "/b"]}'),
       {sessions: `${os.homedir()}/sessions`, chatTool: `${os.homedir()}/tool`, pictures: ['/art/a', '/b']});
   });
 
-  test('a file that is missing or lacks a folder is told in words', t => {
+  test("we say it in words when the file is missing or a folder isn't in it", t => {
     for (const text of [null, '{', '[]', '{"sessions": "/a", "chat_tool": "/b"}', '{"sessions": 1, "chat_tool": "/b", "pictures": []}',
       '{"sessions": "/a", "chat_tool": "/b", "pictures": "/c"}']) {
       assert.throws(() => read(t, text), /settings\.json/, String(text));
@@ -273,7 +273,7 @@ describe('the server', () => {
       post: (address, origin = `http://127.0.0.1:${port}`) => send('POST', address, {Origin: origin})};
   }
 
-  test('a click hands the own link of the thread to Windows', async t => {
+  test('a click gives Windows the link of that thread', async t => {
     const {place, look, handed, post} = await serve(t);
     place.agent('painter', {status: 'running'});
     await look();
@@ -281,7 +281,7 @@ describe('the server', () => {
     assert.deepEqual(handed, [LINK]);
   });
 
-  test('only a thread on the wall is opened and only for our own page', async t => {
+  test('we only open a thread that is on the wall, and only for our own page', async t => {
     const {place, look, handed, get, post} = await serve(t);
     place.agent('painter', {status: 'running'});
     place.session('loose');
@@ -296,7 +296,7 @@ describe('the server', () => {
     assert.deepEqual(handed, []);
   });
 
-  test('what Windows answers reaches the page', async t => {
+  test('the page gets what Windows answered', async t => {
     const {place, look, post} = await serve(t, 'The system cannot find the file specified.');
     place.agent('painter', {status: 'running'});
     await look();
@@ -304,16 +304,16 @@ describe('the server', () => {
     assert.deepEqual([status, body], [502, 'The system cannot find the file specified.\n']);
   });
 
-  test('a link with a mark of the shell never reaches Windows', async () => {
-    const handOver = link => windows.handOver(link, '/no/such/program'); // so a broken check opens nothing on the screen
+  test('a link with a mark the shell reads as its own never reaches Windows', async () => {
+    const handOver = link => windows.handOver(link, '/no/such/program'); // so nothing opens on the screen if the check is broken
     for (const end of ['a&calc', 'a"b', 'a b', 'a%20b\n', 'a|b', 'a^b']) {
-      await assert.rejects(handOver(LINK.replace('t%3Apainter', end)), /not one of a thread/, end);
+      await assert.rejects(handOver(LINK.replace('t%3Apainter', end)), /isn't the link of a thread/, end);
     }
-    await assert.rejects(handOver('http://x/env/a'), /not one of a thread/);
-    await assert.rejects(handOver('t3code:' + '//pair/env/a'), /not one of a thread/);
+    await assert.rejects(handOver('http://x/env/a'), /isn't the link of a thread/);
+    await assert.rejects(handOver('t3code:' + '//pair/env/a'), /isn't the link of a thread/);
   });
 
-  test('only the own names of this machine are answered', async t => {
+  test("we only answer to this machine's own names", async t => {
     const {get} = await serve(t);
     assert.equal((await get('/cards.json')).status, 200);
     assert.equal((await get('/cards.json', {Host: 'other.example'})).status, 403);
@@ -331,7 +331,7 @@ describe('the server', () => {
     assert.equal((await get('/?project=garden')).status, 200);
   });
 
-  test('a film is given whole or in part', async t => {
+  test('we can send a film whole or in part', async t => {
     const {place, get} = await serve(t), film = `/file?path=${place.art}/film.mp4`;
     const whole = await get(film), part = await get(film, {Range: 'bytes=2-4'});
     assert.deepEqual([whole.status, whole.body], [200, '0123456789']);
@@ -340,7 +340,7 @@ describe('the server', () => {
     assert.equal((await get(film, {Range: 'bytes=10-'})).status, 416);
   });
 
-  test('a file outside is refused', async t => {
+  test('we refuse a file outside the folders', async t => {
     const {place, get} = await serve(t);
     fs.writeFileSync(path.join(place.root, 'a.png'), 'x');
     assert.equal((await get(`/file?path=${place.root}/a.png`)).status, 403);

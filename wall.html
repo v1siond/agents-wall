@@ -52,15 +52,15 @@ article.working{border-color:#5cc489}article.fresh{animation:fresh 2.5s}
 </style>
 <div id="projects" role="group" aria-label="Projects" hidden></div>
 <nav><h1>Agents at work</h1><small id="count" role="status">Reading the agents</small>
-<label class="group">Search <input id="search" type="search" title="Shows the agents and threads whose name holds these words"></label>
+<label class="group">Search <input id="search" type="search" title="Shows the agents and threads that have these words in their name"></label>
 <div class="group" role="group" aria-label="Card size"><span>Card size</span>
-<button data-size="small" title="Small cards, so more agents fit">Small</button><button data-size="medium" title="Cards of the middle size">Medium</button><button data-size="large" title="Large cards, for a wall over several screens">Large</button></div>
-<button id="past-switch" aria-pressed="false" title="Opens the list of the threads with no agent at work">Past threads</button></nav>
+<button data-size="small" title="Small cards, so more agents fit">Small</button><button data-size="medium" title="Medium cards">Medium</button><button data-size="large" title="Large cards, for a wall across several screens">Large</button></div>
+<button id="past-switch" aria-pressed="false" title="Shows the threads where nobody is working any more">Past threads</button></nav>
 <p class="warn" id="trouble" role="alert" hidden></p>
 <div id="all"><main id="wall"></main>
 <aside id="past" hidden><h2>Past threads</h2>
 <div class="group" role="group" aria-label="How far back">
-<button data-hours="6" title="Shows the past agents that wrote in this time">6 hours</button><button data-hours="12" title="Shows the past agents that wrote in this time">12 hours</button><button data-hours="24" title="Shows the past agents that wrote in this time">24 hours</button><button data-hours="0" title="Shows the past agents that wrote in this time">All</button></div>
+<button data-hours="6" title="Shows the past agents that wrote something in this time">6 hours</button><button data-hours="12" title="Shows the past agents that wrote something in this time">12 hours</button><button data-hours="24" title="Shows the past agents that wrote something in this time">24 hours</button><button data-hours="0" title="Shows every past agent, however long ago it wrote">All</button></div>
 <ul id="past-list"></ul></aside></div>
 <script>
 const $ = id => document.getElementById(id);
@@ -131,10 +131,10 @@ function newCard(id) {
 
 async function openThread(card) {
   const told = await fetch('/open?id=' + encodeURIComponent(card.id), {method: 'POST'})
-    .then(async answer => answer.ok ? '' : await answer.text(), () => 'the wall is not answering.');
+    .then(async answer => answer.ok ? '' : await answer.text(), () => "the wall isn't answering.");
   if (!told) return;
   $('trouble').hidden = false;
-  setText($('trouble'), 'This thread did not open: ' + told);
+  setText($('trouble'), "We couldn't open this thread: " + told);
 }
 
 function grow(card) {
@@ -159,22 +159,22 @@ function shrink(card) {
 function fill(card, agent) {
   const data = content.get(agent.id);
   setText(card.name, agent.name);
-  card.name.title = agent.opens ? 'Opens this thread in the chat app' : 'This agent has no thread in the chat tool';
+  card.name.title = agent.opens ? 'Opens this thread in the chat app' : 'This agent has no thread in the chat app';
   card.name.disabled = !agent.opens;
   const state = make('b', '', STATES[agent.state]);
-  const rest = [data ? 'last wrote ' + ago(data.wrote || agent.active) : 'its thread is being read', data && modelName(data.model)].filter(Boolean).join(', ');
+  const rest = [data ? 'last wrote ' + ago(data.wrote || agent.active) : "we're reading its thread", data && modelName(data.model)].filter(Boolean).join(', ');
   if (card.line.textContent !== state.textContent + ', ' + rest) card.line.replaceChildren(state, ', ' + rest);
   card.article.classList.toggle('working', agent.state === 'working');
   if (!data || card.shown === data.changed) return;
   const old = new Map([...card.entries.children].map(e => [e.dataset.key, e]));
   const next = data.entries.map(entryOf).map(e => old.get(e.dataset.key) || e);
   const added = next.some(e => !old.has(e.dataset.key));
-  put(card.entries, next.length ? next : [make('div', 'entry quiet', 'It has not written anything yet.')]);
+  put(card.entries, next.length ? next : [make('div', 'entry quiet', "It hasn't written anything yet.")]);
   if (added && card.shown >= 0) { card.article.classList.remove('fresh'); void card.article.offsetWidth; card.article.classList.add('fresh'); }
   card.shown = data.changed;
 }
 
-// Moves only what is out of place, so a card under the pointer and a picture already loaded stay as they are.
+// We move only what's out of place, so a card under the pointer and a picture that already loaded stay as they are.
 function put(parent, children) {
   const wanted = new Set(children);
   [...parent.childNodes].forEach(node => { if (!wanted.has(node)) node.remove(); });
@@ -186,7 +186,7 @@ const inOrder = (a, b) => current(b) - current(a) || (current(a) ? b.started.loc
 function newRow(id) {
   const box = make('section'), head = make('header'), title = make('h2'), line = make('small'), more = make('button');
   const row = make('div', 'row');
-  more.title = 'The agents of this thread that have finished, in the same layout';
+  more.title = 'Shows or hides the agents of this thread that have finished';
   more.onclick = () => { open.has(id) ? open.delete(id) : open.add(id); draw(); ask(); };
   head.append(title, line, more); box.append(head, row);
   rows.set(id, {box, title, line, more, row});
@@ -216,7 +216,7 @@ function draw() {
 
   const anchor = scrollY > 0 && [...document.querySelectorAll('section')].find(e => e.getBoundingClientRect().bottom > 80);
   const before = anchor && anchor.getBoundingClientRect().top;
-  if (!grown) put($('wall'), shownRows.length ? shownRows.map(drawRow) : [make('p', 'quiet', words.length ? 'No agent at work has a name with these words.' : first ? 'Reading the agents.' : !project ? 'There is no project with this name. Choose one above.' : 'No agent is working now. The threads of before are under Past threads.')]);
+  if (!grown) put($('wall'), shownRows.length ? shownRows.map(drawRow) : [make('p', 'quiet', words.length ? 'No agent at work has these words in its name.' : first ? 'Reading the agents.' : !project ? 'There is no project with this name. Choose one above.' : 'No agent is working right now. You can find the earlier threads under Past threads.')]);
   else shownRows.forEach(row => row.visible.forEach(agent => { const card = cards.get(agent.id); if (card) fill(card, agent); }));
   if (anchor && anchor.isConnected) scrollBy(0, anchor.getBoundingClientRect().top - before);
 
@@ -234,7 +234,7 @@ function drawRow({id, main, group, visible, working, past}) {
   setText(row.more, open.has(id) ? (working ? 'Hide past agents' : 'Close this thread') : past === 1 ? 'Show 1 past agent' : 'Show ' + past + ' past agents');
   const under = new Map();
   [...visible].sort(inOrder).forEach(agent => { if (agent.parent) under.set(agent.parent, [...(under.get(agent.parent) || []), agent]); });
-  // The director, then its helpers, then theirs. A card added to the list while it is walked brings its own helpers after it.
+  // The director goes first, then its helpers, then theirs. We add each card's helpers to the end of the list while we go through it.
   const ranked = [main];
   for (const agent of ranked) ranked.push(...(under.get(agent.id) || []));
   put(row.row, ranked.map(agent => { const card = cards.get(agent.id) || newCard(agent.id); fill(card, agent); return card.box; }));
@@ -256,7 +256,7 @@ function drawPast(list) {
     };
     item.append(button);
     return item;
-  }) : [make('li', 'quiet', 'No past thread in this time.')]));
+  }) : [make('li', 'quiet', 'There are no past threads in this time.')]));
 }
 
 async function ask() {
@@ -285,7 +285,7 @@ async function ask() {
     if (turn !== ask.turn) return;
     if (Date.now() - lastGood > FAILED_AFTER_MS || first) {
       $('trouble').hidden = false;
-      setText($('trouble'), 'The wall is not answering, so what you see is from ' + clock(lastGood / 1000) + '. It goes on by itself once its program runs again.');
+      setText($('trouble'), "The wall isn't answering, so what you see is from " + clock(lastGood / 1000) + '. It will go on by itself once its program is running again.');
     }
   }
   ask.next = setTimeout(ask, soon ? 1500 : every);

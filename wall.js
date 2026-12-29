@@ -1,4 +1,4 @@
-// The wall of every agent at work, as a page on this machine.
+// This program serves the wall, a page on this machine that shows every agent at work.
 //
 //     node wall.js serve
 //     node wall.js serve --port 8790
@@ -26,23 +26,23 @@ const POLICY = "default-src 'none'; img-src 'self'; media-src 'self'; connect-sr
 
 const seconds = () => Date.now() / 1000;
 
-// The folders the wall reads. They differ on every machine, so they stand in settings.json, which git ignores.
+// These are the folders the wall reads. They're different on every machine, so we keep them in settings.json, which git ignores.
 export function readSettings(file) {
   try {
     const given = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (!Array.isArray(given.pictures)) throw new TypeError('pictures must be a list of folders');
     return {sessions: folder(given.sessions), chatTool: folder(given.chat_tool), pictures: given.pictures.map(folder)};
   } catch (error) {
-    throw new Error(`The folders can't be read from ${file} (${error.message}). The README shows what it holds.`);
+    throw new Error(`We can't read the folders from ${file} (${error.message}). The README shows what to write in it.`);
   }
 }
 
 function folder(name) {
-  if (typeof name !== 'string') throw new TypeError('a folder must be written as text');
+  if (typeof name !== 'string') throw new TypeError('every folder must be written as text');
   return name.replace(/^~(?=\/|$)/, os.homedir()).replace(/\$(?:\{(\w+)\}|(\w+))/g, (whole, a, b) => process.env[a ?? b] ?? whole);
 }
 
-// What every agent is, kept current by one loop. The page asks for it and never waits for a file to be read.
+// Holds what we know about every agent. One loop keeps it up to date, so the page gets its answer without waiting for us to read a file.
 export class Wall {
   constructor(settings, names) {
     Object.assign(this, {sessionFiles: settings.sessions, chatTool: settings.chatTool, names});
@@ -69,13 +69,13 @@ export class Wall {
     }
   }
 
-  // The loop must outlive any fault, or the page would show old cards as if they were new.
+  // The loop has to survive any error, or the page would keep showing old cards as if they were new.
   async lookSafely() {
     try {
       await this.look();
     } catch (error) {
       this.unread = 0;
-      this.trouble = `The last look failed, so what you see may be old. The fault: ${error.name}, ${error.message}`;
+      this.trouble = `Our last look at the agents failed, so what you see may be old. The error was ${error.name}, ${error.message}`;
     }
   }
 
@@ -85,15 +85,15 @@ export class Wall {
     const agents = this.agents = this.listAgents(), wanted = this.wanted(agents);
     for (const [count, key] of wanted.entries()) {
       this.unread = wanted.length - count;
-      await breath(); // the page is answered between two files
+      await breath(); // so we can answer the page between one file and the next
       try {
         this.readCard(key, agents.get(key));
-      } catch (error) { // one odd file must not stop the cards after it
-        this.trouble = `The thread of ${agents.get(key).name} can't be read now: ${error.message}.`;
+      } catch (error) { // one file we can't read must not stop the cards after it
+        this.trouble = `We can't read the thread of ${agents.get(key).name} right now: ${error.message}.`;
       }
     }
     this.unread = 0;
-    // A closed thread is no longer sent. Its stream stays, so opening it again is quick.
+    // We stop sending a thread once it's closed. We keep its stream, so opening it again is quick.
     this.cards = new Map(wanted.filter(key => this.cards.has(key)).map(key => [key, this.cards.get(key)]));
   }
 
@@ -102,18 +102,18 @@ export class Wall {
       this.known = threads.readThreads(path.join(this.chatTool, 'statev2.sqlite'));
     } catch (error) {
       if (error.code !== 'ERR_SQLITE_ERROR') throw error;
-      this.trouble = "The chat tool's records can't be read now, so names and states may be old.";
+      this.trouble = "We can't read the records of the chat app right now, so names and states may be old.";
     }
   }
 
-  // One agent per thread, of every project. A thread that was started again has several files, and the newest one is its stream.
+  // We list one agent per thread, for every project. A thread that was started again has several files. We follow the newest one.
   listAgents() {
     const {found, bySession} = this.known, names = readNames(this.names), agents = new Map();
     for (const file of sessionFiles(this.sessionFiles)) {
       const stem = path.basename(file, '.jsonl'), key = bySession.get(stem) ?? stem, project = this.projectOf(file, key);
       if (!project) continue; // a session outside every project of the chat app
       const active = fs.statSync(file, {throwIfNoEntry: false})?.mtimeMs / 1000;
-      if (Number.isNaN(active) || agents.get(key)?.active >= active) continue; // removed since the folder was listed, or an older file
+      if (Number.isNaN(active) || agents.get(key)?.active >= active) continue; // it was removed after we listed the folder, or it's an older file
       agents.set(key, {id: key, path: file, project, active, thread: found.get(key), hand: names.get(key) || names.get(stem)});
     }
     const all = [...agents.values()];
@@ -145,8 +145,8 @@ export class Wall {
     const stream = this.streamOf(agent);
     try {
       if (!stream.name) stream.readHead();
-    } catch { // one odd file must not take the other agents off the wall
-      return "An agent whose file can't be read";
+    } catch { // one file we can't read must not take the other agents off the wall
+      return "An agent whose file we can't read";
     }
     return stream.name || 'An agent without a name';
   }
@@ -156,7 +156,7 @@ export class Wall {
     return this.streams.get(agent.id);
   }
 
-  // The agents at work, and everyone in the opened rows. The newest are read first.
+  // Gives the agents at work and everyone in the rows that are open. We read the ones at work first, starting with the newest.
   wanted(agents) {
     const oldest = seconds() - OPEN_KEPT_SECONDS;
     this.opened = new Map([...this.opened].filter(([, at]) => at > oldest));
@@ -177,7 +177,8 @@ export class Wall {
     if (isNew) this.wake();
   }
 
-  // Every project with its count, then the agents of one project in short and the content of its cards that changed since the page asked last.
+  // Gives every project with its count, then a short entry for every agent of one project and the content of its cards that changed
+  // since the page last asked.
   snapshot(since, started, asked = '') {
     const from = started === this.started ? since : 0;
     const all = [...this.agents.values()], project = chosenProject(all, asked);
@@ -207,7 +208,7 @@ function namesIn(folder) {
   }
 }
 
-// A helper's file lies in a folder named after the session that started it.
+// A helper's file is in a folder named after the session that started it.
 function ownerOf(file, bySession) {
   const [owner, inside] = file.split('/').slice(-3);
   return inside === 'subagents' ? bySession.get(owner) ?? owner : null;
@@ -242,14 +243,14 @@ function topOf(agents, agent) {
   return top.id;
 }
 
-// Names given by hand: the id of a thread or a session, a tab, the name.
+// Reads the names we gave by hand. Each line has the id of a thread or a session, then a tab, then the name.
 function readNames(file) {
   if (!fs.existsSync(file)) return new Map();
   return new Map(fs.readFileSync(file, 'utf8').split(LINE_ENDS).filter(line => !line.startsWith('#') && line.includes('\t'))
     .map(line => [line.slice(0, line.indexOf('\t')).trim(), line.slice(line.indexOf('\t') + 1).trim()]));
 }
 
-// An agent can write half an emoji, which no answer can carry.
+// An agent can write half an emoji, and an answer can't carry one, so we send a question mark in its place.
 export const asJson = found => Buffer.from(JSON.stringify(found, (_, value) => (typeof value === 'string' ? value.replace(/\p{Surrogate}/gu, '?') : value)));
 
 const number = (asked, name) => (/^\d+$/.test(asked.get(name) ?? '') ? Number(asked.get(name)) : 0);
@@ -271,10 +272,10 @@ export function makeServer(wall, folders, handOver = windows.handOver) {
     '/file': (asked, reply, range) => giveFile(askedFile(asked), reply, RANGE.exec(range ?? '')),
   };
   const actions = {
-    // The request only names an agent of the wall. The link is ours, so no text of the request reaches Windows.
+    // The request only says which agent of the wall to open. We make the link ourselves, so no text from the request reaches Windows.
     '/open': async (asked, reply) => {
       const link = wall.linkOf(asked.get('id') ?? '');
-      if (!link) return refuse(reply, 403, 'There is no such thread on the wall.');
+      if (!link) return refuse(reply, 403, "We don't have that thread on the wall.");
       const fault = await handOver(link);
       if (fault) return refuse(reply, 502, fault);
       answer(reply, 200, Buffer.from('The thread is opening.\n'), 'text/plain; charset=utf-8');
@@ -284,19 +285,19 @@ export function makeServer(wall, folders, handOver = windows.handOver) {
 
   const server = http.createServer(async (request, reply) => {
     const {port} = server.address(), own = [`127.0.0.1:${port}`, `localhost:${port}`], routes = methods[request.method];
-    if (!routes) return refuse(reply, 501, 'The wall does not know this method.');
-    // A browser names the page that asks, so another site can't open threads through the wall.
-    if (routes === actions && !own.some(name => request.headers.origin === `http://${name}`)) return refuse(reply, 403, "Only the wall's own page may ask this.");
-    // Another site could point its own name at this machine and read the wall, so only our own names are answered.
-    if (!own.includes(request.headers.host)) return refuse(reply, 403, 'This page is only for this machine.');
+    if (!routes) return refuse(reply, 501, "The wall doesn't take this kind of request.");
+    // A browser tells us which page is asking, so another site can't open threads through the wall.
+    if (routes === actions && !own.some(name => request.headers.origin === `http://${name}`)) return refuse(reply, 403, "Only the wall's own page can ask for this.");
+    // Another site could point its own name at this machine and read the wall, so we only answer to our own names.
+    if (!own.includes(request.headers.host)) return refuse(reply, 403, 'This page only opens on this machine.');
     const [, address, query] = /^([^?#]*)\??([^#]*)/.exec(request.url);
-    if (!Object.hasOwn(routes, address)) return refuse(reply, 404, 'There is no such page.');
+    if (!Object.hasOwn(routes, address)) return refuse(reply, 404, "There's no page at this address.");
     try {
       await routes[address](new URLSearchParams(query), reply, request.headers.range);
     } catch (error) {
       if (reply.headersSent) return reply.destroy();
       if (error instanceof pictures.Refused) return refuse(reply, 403, error.message);
-      refuse(reply, 500, 'The wall could not answer this.');
+      refuse(reply, 500, "Something failed in the wall, so we couldn't answer this.");
     }
   });
   return server;
@@ -305,11 +306,11 @@ export function makeServer(wall, folders, handOver = windows.handOver) {
 function giveFile(source, reply, part) {
   const {size} = fs.statSync(source), first = part ? Number(part[1]) : 0;
   const last = part?.[2] ? Math.min(Number(part[2]), size - 1) : size - 1;
-  if (first > last) return refuse(reply, 416, 'The file ends before that place.');
+  if (first > last) return refuse(reply, 416, 'The file ends before the part you asked for.');
   if (part) reply.setHeader('Content-Range', `bytes ${first}-${last}/${size}`);
   reply.setHeader('Accept-Ranges', 'bytes');
   reply.writeHead(part ? 206 : 200, headers(pictures.KINDS[path.extname(source).toLowerCase()], last - first + 1, 'max-age=60'));
-  pipeline(fs.createReadStream(source, {start: first, end: last}), reply, () => {}); // the page may go on to something else
+  pipeline(fs.createReadStream(source, {start: first, end: last}), reply, () => {}); // the page may leave before the file is sent whole
 }
 
 const headers = (kind, length, keep) => ({'Content-Type': kind, 'Content-Length': length, 'Cache-Control': keep, 'Content-Security-Policy': POLICY,
