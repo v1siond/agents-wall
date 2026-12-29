@@ -2,11 +2,11 @@
 // It also opens a file or an address in the browser on Windows, because a page can't open a file by itself.
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
+import { ADDRESS } from './tickets.js';
 
 const CMD = '/mnt/c/Windows/System32/cmd.exe';
 const SAFE_LINK = /^t3code:\/\/threads\/[\w.%-]+\/[\w.%-]+$/; // it lets no mark through that the Windows shell reads as its own
 const BROWSER = '/mnt/c/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe';
-const ADDRESS = /^https:\/\/[\w.\/~-]+$/;
 const ANSWER_WITHIN_MS = 15000;
 
 // Gives what Windows answered when it couldn't open the link, or nothing when it took it.

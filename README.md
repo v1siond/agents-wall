@@ -2,7 +2,7 @@
 
 We made this page to see every agent at work from one place, on your own machine. Each thread has a title, and the cards of its agents stand side by side under it. The one that leads goes first, then its helpers, then theirs. When a line is full, the cards go on in the next one.
 
-A card shows the last things its agent wrote and the pictures and films it made or looked at, with the newest at the bottom. It grows when the pointer is over it, and one click opens the thread in the chat app. At first we only show the agents at work. A button in each thread brings back the ones that have finished. A list at the side has the threads where nobody is working any more.
+A card says which model its agent runs on, or "model not known" when its thread doesn't say. It shows the last things its agent wrote and the pictures and films it made or looked at, with the newest at the bottom. It grows when the pointer is over it, and one click opens the thread in the chat app. At first we only show the agents at work. A button in each thread brings back the ones that have finished. A list at the side has the threads where nobody is working any more.
 
 The wall shows one project at a time. The row at the top has every project of the chat app that has agents. It says how many are at work in each, and one click changes to it. Each project has its own address, such as http://127.0.0.1:8790/?project=garden, so you can keep one per project. When you open the wall with no project in the address, it shows the last one you opened.
 

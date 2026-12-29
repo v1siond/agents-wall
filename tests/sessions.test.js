@@ -418,3 +418,11 @@ describe('the pictures the page can show', () => {
     assert.equal((await pictures.filmStill(playlist)).length, 0);
   });
 });
+
+describe('the name of a model', () => {
+  test('a name made of brackets takes no time to read', () => {
+    const start = process.cpuUsage();
+    for (let count = 0; count < 20; count += 1) sessions.modelName('[ '.repeat(9000));
+    assert.ok(process.cpuUsage(start).user < 1e6);
+  });
+});

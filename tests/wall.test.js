@@ -162,6 +162,7 @@ describe('looking at every agent', () => {
     assert.deepEqual([found.trouble, cardsOf(found)], ['', ['t:one']]);
   });
 
+  // The first program gave the id of each model. We changed those to the names a person says, and nothing else in its answer.
   test('the answer is the same one the first program of the wall gave for the same agents, card for card', async t => {
     const {place, look} = begin(t, inventedWall);
     await look();
@@ -262,6 +263,62 @@ describe('one project at a time', () => {
     const {row, parent} = byId(of('bakery'))['t:miller'];
     assert.deepEqual([row, parent], ['t:miller', null]);
     assert.equal(byId(of('garden'))['t:digger'].row, 't:digger');
+  });
+});
+
+describe('the model of a card', () => {
+  test('a card has the model its agent runs on, by a name a person would say', async t => {
+    const {place, look} = begin(t);
+    const models = {digger: 'maker-spade-5-6', sower: 'maker-seed-5', baker: 'maker-oven-4-1-20260102', miller: 'maker-stone-5-20260102', raker: 'maker-rake-5-6[1m]', picker: 'gpx-5.5-fruit', carter: 'cart'};
+    Object.entries(models).forEach(([name, model]) => place.agent(name, {status: 'running', model}));
+    const {cards} = await look();
+    assert.deepEqual(Object.fromEntries(Object.entries(cards).map(([id, card]) => [id.slice(2), card.model])),
+      {digger: 'Spade 5.6', sower: 'Seed 5', baker: 'Oven 4.1', miller: 'Stone 5', raker: 'Rake 5.6', picker: 'Gpx 5.5 fruit', carter: 'Cart'});
+  });
+
+  test('the model is the one of the last answer, and it is empty when the thread gives none', async t => {
+    const {place, look} = begin(t), now = Date.now() / 1000;
+    const answer = (model, text) => ({type: 'assistant', timestamp: new Date(now * 1000).toISOString(), message: {model, content: [{type: 'text', text}]}});
+    place.agent('digger', {status: 'running'});
+    place.agent('sower', {status: 'running'});
+    place.write('digger', [answer('maker-spade-5-5', 'one'), answer('maker-spade-5-6', 'two')], now);
+    place.write('sower', [{type: 'user', timestamp: new Date(now * 1000).toISOString(), message: {content: 'Sow.'}}], now);
+    const {cards} = await look();
+    assert.deepEqual([cards['t:digger'].model, cards['t:sower'].model], ['Spade 5.6', '']);
+  });
+
+  test('the model changes on the card when a new answer comes from another one', async t => {
+    const {place, look} = begin(t), timestamp = new Date().toISOString();
+    place.agent('digger', {status: 'running', model: 'maker-spade-5-5'});
+    assert.equal((await look()).cards['t:digger'].model, 'Spade 5.5');
+    const [file] = fs.globSync(path.join(place.root, '**', 'digger.jsonl'));
+    fs.appendFileSync(file, JSON.stringify({type: 'assistant', timestamp, message: {model: 'maker-seed-5-6', content: [{type: 'text', text: 'two'}]}}) + '\n');
+    assert.equal((await look()).cards['t:digger'].model, 'Seed 5.6');
+  });
+
+  test('a model that looks like a key is hidden on the card', async t => {
+    const {place, look} = begin(t);
+    const models = {digger: 'password: hunter2x', sower: '/work/.env', baker: 'provider/token=hunter2x/maker-spade-5-6', miller: '['.repeat(30000)};
+    Object.entries(models).forEach(([name, model]) => place.agent(name, {status: 'running', model}));
+    const {cards} = await look();
+    Object.keys(models).forEach(name => assert.equal(cards[`t:${name}`].model, HIDDEN, name));
+  });
+
+  test('a model that comes through a provider has the same name', async t => {
+    const {place, look} = begin(t);
+    const models = {digger: 'us.maker.spade-5-6-v1:0', sower: 'provider/maker/spade-5.6', baker: 'arn:garden:123456789012:profile/us.maker.spade-5-6-20260102-v1:0'};
+    Object.entries(models).forEach(([name, model]) => place.agent(name, {status: 'running', model}));
+    const {cards} = await look();
+    Object.keys(models).forEach(name => assert.equal(cards[`t:${name}`].model, 'Spade 5.6', name));
+  });
+
+  test("a line with a time that can't be a time doesn't empty the card", async t => {
+    const {place, look} = begin(t), now = Date.now() / 1000;
+    place.agent('digger', {status: 'running'});
+    place.write('digger', [{type: 'assistant', timestamp: new Date().toISOString(), message: {model: 'maker-spade-5-6', content: [{type: 'text', text: 'one'}]}},
+      {type: 'user', timestamp: '2026-13-45T99:00:00Z', message: {content: 'x'}}], now);
+    const {model, entries} = (await look()).cards['t:digger'];
+    assert.deepEqual([model, entries.length], ['Spade 5.6', 1]);
   });
 });
 
@@ -385,6 +442,18 @@ describe('the server', () => {
     assert.deepEqual([shown, handed], [[path.join(place.tickets, 'dig.md'), roadmap, pull], []]);
   });
 
+  test('a roadmap that became a link to a file outside since our last look stays closed', async t => {
+    const {place, look, shown, post} = await serve(t), roadmap = path.join(place.pages, 'roadmap.html'), outside = path.join(place.root, 'outside.html');
+    [roadmap, outside].forEach(file => fs.writeFileSync(file, 'x'));
+    place.agent('digger', {status: 'running'});
+    place.ticket('dig', {entry: 'The digger', roadmap});
+    await look();
+    fs.rmSync(roadmap);
+    fs.symlinkSync(outside, roadmap);
+    assert.equal((await post('/ticket?id=t%3Adigger&what=roadmap')).status, 403);
+    assert.deepEqual(shown, []);
+  });
+
   test('the page can only name a card and one of the three things', async t => {
     const {place, look, shown, get, post} = await serve(t);
     place.agent('digger', {status: 'running'});
@@ -417,7 +486,7 @@ describe('the server', () => {
 
   test('a browser that is missing is told, and what is no page never reaches it', async () => {
     assert.match(await windows.openPage('https://code.example/pull/4', '/no/such/program'), /didn't open/);
-    for (const target of ['--flag', 'http://code.example/', 'https://code.example/a?b&c', 'calc.exe']) {
+    for (const target of ['--flag', 'http://code.example/', 'https://code.example/a?b&c', 'https://code.example/', 'calc.exe']) {
       await assert.rejects(windows.openPage(target, '/no/such/program'), /isn't a page/, target);
     }
   });

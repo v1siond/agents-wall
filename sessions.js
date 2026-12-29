@@ -223,12 +223,13 @@ const newEvent = (offset, given = {}) => ({offset, time: 0, text: '', label: '',
 // Gives the event of a line, or null when the line says nothing about the agent. We check the bytes first because most lines
 // are copies of requests, megabytes long.
 export function readLine(line, offset) {
-  if (line.includes('"type":"user"')) {
-    const stamp = lastStamp(line);
-    return stamp && newEvent(offset, {time: epoch(stamp)});
-  }
-  if (!['"type":"assistant"', '"type":"custom-title"', '"type":"agent-name"'].some(mark => line.includes(mark))) return null;
+  const fromUser = line.includes('"type":"user"');
+  if (!fromUser && !['"type":"assistant"', '"type":"custom-title"', '"type":"agent-name"'].some(mark => line.includes(mark))) return null;
   try {
+    if (fromUser) {
+      const stamp = lastStamp(line);
+      return stamp && newEvent(offset, {time: epoch(stamp)});
+    }
     const raw = parsed(line);
     return Object.hasOwn(READERS, raw.type) ? READERS[raw.type](raw, offset) : null;
   } catch { // the line is damaged or has another shape
@@ -373,6 +374,14 @@ export function wholeEnd(file) {
     yield 0;
   });
   return end;
+}
+
+// Gives the name of a model the way a person says it, without its provider, its maker, its date or the size of its memory.
+export function modelName(id) {
+  if (hideSecrets(id) !== id) return HIDDEN;
+  const own = id.slice(id.lastIndexOf('/') + 1).replace(/^(?:[a-z]+\.)+(?=[a-z])/, '').replace(/-v\d+:\d+$/, '');
+  const plain = own.replace(/^[a-z]+-(?=[a-z])/, '').replace(/-\d{6,8}(?!\d)|\[[^[\]]*\]$/g, '');
+  return plain.replace(/-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/, (_, whole, part) => ` ${whole}${part ? '.' + part : ''}`).replaceAll('-', ' ').replace(/^./, first => first.toUpperCase());
 }
 
 // The end of an agent's thread

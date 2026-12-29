@@ -36,18 +36,18 @@ export class Place {
     this.database.prepare('insert into projection_projects values (?, ?, ?, null, ?)').run(`p:${name}`, title, `/work.d/${name}`, created);
   }
 
-  agent(name, {parent = null, status = 'completed', text = 'hello', project = 'garden', folder} = {}) {
+  agent(name, {parent = null, status = 'completed', text = 'hello', project = 'garden', folder, model} = {}) {
     const add = (table, ...row) => this.database.prepare(`insert into orchestration_v2_projection_${table} values (${row.map(() => '?')})`).run(...row);
     add('threads', `t:${name}`, `p:${project}`, `The ${name}`, '2026-01-02', JSON.stringify({creationSource: 'mcp', lineage: {parentThreadId: parent && `t:${parent}`}}));
     add('provider_threads', `t:${name}`, '1', JSON.stringify({nativeThreadRef: {nativeId: name}}));
     add('runs', `t:${name}`, 1, status);
-    this.session(name, {text, folder: folder ?? `-work-d-${project}`});
+    this.session(name, {text, model, folder: folder ?? `-work-d-${project}`});
   }
 
-  session(name, {text = 'hello', age = 0, folder} = {}) {
+  session(name, {text = 'hello', age = 0, folder, model = 'm'} = {}) {
     const when = Math.floor(Date.now() / 1000) - age, timestamp = new Date(when * 1000).toISOString();
     this.write(name, [{type: 'user', timestamp, message: {content: `Task of ${name}. Go.`}},
-      {message: {model: 'm', content: [{type: 'text', text}]}, type: 'assistant', timestamp}], when, folder);
+      {message: {model, content: [{type: 'text', text}]}, type: 'assistant', timestamp}], when, folder);
   }
 
   ticket(name, given) {
