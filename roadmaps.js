@@ -1,4 +1,5 @@
-// Finds the pages of a project's roadmap. A roadmap is a folder with an index.html, and it can have more pages in the folders under it.
+// Finds the pages of the roadmaps in the listed folders. The pages lead to each other by relative links, so the name of a page is its
+// place under the folder that all the listed ones are in. The first folder has the page that opens first.
 import fs from 'node:fs';
 import path from 'node:path';
 import * as pictures from './pictures.js';
@@ -6,22 +7,35 @@ import * as pictures from './pictures.js';
 const FIRST = 'index.html';
 const PAGE_KINDS = {'.html': 'page'};
 
-// Gives the file of a page by its name inside the folder, or nothing when the roadmap doesn't have it. We list the pages first and
-// only compare the name with that list, so a name that comes from the browser is never used as a path.
-export function pageOf(folder, name) {
-  const known = folder ? pagesIn(folder) : [];
-  if (!known.includes(name || FIRST)) return '';
+// Gives the file of a page by its name, or nothing when no listed folder has it. We list the pages and only compare the name with
+// them, so a name that comes from the browser is never used as a path. Then we check where the file really is, links included.
+export function pageOf(folders, name) {
+  const above = sharedFolder(folders), page = folders.flatMap(pagesIn).find(file => path.relative(above, file) === name);
+  if (!page) return '';
   try {
-    return pictures.servable(path.join(folder, name || FIRST), pictures.realRoots([folder]), PAGE_KINDS);
+    return pictures.servable(page, pictures.realRoots(folders), PAGE_KINDS);
   } catch (error) {
     if (error instanceof pictures.Refused || error.code) return '';
     throw error;
   }
 }
 
+// Gives the name of the page that opens first, or nothing when it isn't there.
+export function firstPage(folders) {
+  if (!folders.length) return '';
+  const name = path.relative(sharedFolder(folders), path.join(folders[0], FIRST));
+  return pageOf(folders, name) && name;
+}
+
+function sharedFolder(folders) {
+  const [first = [], ...others] = folders.map(folder => path.resolve(folder).split(path.sep));
+  const end = first.findIndex((part, place) => others.some(other => other[place] !== part));
+  return first.slice(0, end < 0 ? first.length : end).join(path.sep) || path.sep;
+}
+
 function pagesIn(folder) {
   try {
-    return fs.readdirSync(folder, {recursive: true});
+    return fs.readdirSync(folder, {recursive: true}).map(name => path.join(folder, name));
   } catch {
     return []; // the folder isn't there yet
   }

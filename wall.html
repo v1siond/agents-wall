@@ -328,15 +328,15 @@ function drawProjects() {
     link.append(make('small', '', atWork ? atWork + ' at work' : 'none at work'));
     return link;
   }));
-  if (project) $('projects').append(roadmap ? roadmapLink() : make('span', 'quiet', 'No roadmap page yet'));
+  $('projects').append(roadmap ? roadmapLink() : make('span', 'quiet', 'No roadmap page yet'));
   if (focused) [...$('projects').children].find(link => link.dataset.name === focused)?.focus();
 }
 
 function roadmapLink() {
   const link = make('a', 'roadmap', 'Roadmap');
-  link.href = '/roadmap?' + new URLSearchParams({project});
+  link.href = '/roadmap';
   link.target = '_blank';
-  link.title = 'Opens the roadmap of ' + project + ' in a new tab';
+  link.title = 'Opens the roadmap of all the companies in a new tab';
   link.dataset.name = '/roadmap';
   return link;
 }

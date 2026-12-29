@@ -35,9 +35,9 @@ const seconds = () => Date.now() / 1000;
 export function readSettings(file) {
   try {
     const given = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const {tickets: ticketFolders = [], pages = [], roadmaps: byProject = {}} = given; // a wall with no tickets doesn't need to name them
+    const {tickets: ticketFolders = [], pages = [], roadmaps: roadmapFolders = []} = given; // a wall with no tickets doesn't need to name them
     return {sessions: folder(given.sessions), chatTool: folder(given.chat_tool), pictures: foldersOf(given.pictures, 'pictures'),
-      tickets: foldersOf(ticketFolders, 'tickets'), pages: foldersOf(pages, 'pages'), roadmaps: foldersByProject(byProject)};
+      tickets: foldersOf(ticketFolders, 'tickets'), pages: foldersOf(pages, 'pages'), roadmaps: foldersOf(roadmapFolders, 'roadmaps')};
   } catch (error) {
     throw new Error(`We can't read the folders from ${file} (${error.message}). The README shows what to write in it.`);
   }
@@ -46,11 +46,6 @@ export function readSettings(file) {
 function foldersOf(given, name) {
   if (!Array.isArray(given)) throw new TypeError(`${name} must be a list of folders`);
   return given.map(folder);
-}
-
-function foldersByProject(given) {
-  if (given === null || typeof given !== 'object' || Array.isArray(given)) throw new TypeError('roadmaps must have a folder for each project');
-  return Object.fromEntries(Object.entries(given).map(([project, name]) => [project, folder(name)]));
 }
 
 function folder(name) {
@@ -163,11 +158,6 @@ export class Wall {
     return Object.hasOwn(opens, what) ? tickets.openable(opens[what], [...this.tickets, ...this.pages]) : '';
   }
 
-  // Gives the project we show when this one is asked for, which is empty when we don't know it.
-  projectFor(asked) { return chosenProject([...this.agents.values()], asked); }
-
-  roadmapOf(project, name = '') { return roadmaps.pageOf(this.roadmaps[project], name); }
-
   linkOf(key) { return this.agents.get(key)?.link ?? ''; }
 
   nameOf(agent) {
@@ -216,7 +206,7 @@ export class Wall {
       ({id, name, parent, row, state, ticket: shortTicket(ticket), opens: Boolean(link), active: Math.floor(active), started: thread ? thread.started : ''}));
     const cards = Object.fromEntries([...this.cards].filter(([id, card]) => card.changed > from && this.agents.get(id)?.project === project));
     return {now: Math.floor(seconds()), started: this.started, changed: this.changed, unread: this.unread, trouble: this.trouble,
-      every: PAGE_EVERY_SECONDS, project, roadmap: Boolean(this.roadmapOf(project)), projects: projectsOf(all), agents, cards};
+      every: PAGE_EVERY_SECONDS, project, roadmap: Boolean(roadmaps.firstPage(this.roadmaps)), projects: projectsOf(all), agents, cards};
   }
 }
 
@@ -288,12 +278,12 @@ export const asJson = found => Buffer.from(JSON.stringify(found, (_, value) => (
 
 const number = (asked, name) => (/^\d+$/.test(asked.get(name) ?? '') ? Number(asked.get(name)) : 0);
 
-// Gives the words of an address between its slashes. A badly written one gives no project, so it finds nothing.
+// Gives an address in plain words, or nothing when it's badly written.
 function wordsOf(address) {
   try {
-    return address.split('/').map(decodeURIComponent);
+    return decodeURIComponent(address);
   } catch {
-    return [''];
+    return '';
   }
 }
 
@@ -311,17 +301,16 @@ export function makeServer(wall, folders, handOver = windows.handOver, openPage 
       const copy = await pictures.smallCopy(askedFile(asked), path.join(HERE, 'small'));
       answer(reply, 200, fs.readFileSync(copy), 'image/jpeg', 'max-age=86400');
     },
-    // The row of projects leads here. The slash at the end makes the links inside a roadmap find the pages under it.
     '/roadmap': (asked, reply) => {
-      const project = wall.projectFor(asked.get('project') ?? '');
-      if (!project) return refuse(reply, 404, "We don't know this project.");
-      reply.writeHead(302, {...headers('text/plain; charset=utf-8', 0, 'no-store'), Location: `${ROADMAP}${encodeURIComponent(project)}/`});
+      const first = roadmaps.firstPage(wall.roadmaps);
+      if (!first) return refuse(reply, 404, "There's no roadmap page yet.");
+      reply.writeHead(302, {...headers('text/plain; charset=utf-8', 0, 'no-store'), Location: ROADMAP + first.split('/').map(encodeURIComponent).join('/')});
       reply.end();
     },
     [ROADMAP]: (asked, reply, range, address) => {
-      const [project, ...rest] = wordsOf(address.slice(ROADMAP.length)), name = rest.join('/'), page = wall.roadmapOf(project, name);
-      if (page) return answer(reply, 200, fs.readFileSync(page), 'text/html; charset=utf-8', 'no-store', ROADMAP_POLICY);
-      refuse(reply, 404, wall.roadmapOf(project) ? `The roadmap of ${project} doesn't have this page.` : `The project ${project} has no roadmap page yet.`);
+      const page = roadmaps.pageOf(wall.roadmaps, wordsOf(address.slice(ROADMAP.length)));
+      if (!page) return refuse(reply, 404, "This page isn't in the folders of the roadmaps.");
+      answer(reply, 200, fs.readFileSync(page), 'text/html; charset=utf-8', 'no-store', ROADMAP_POLICY);
     },
     '/file': (asked, reply, range) => giveFile(askedFile(asked), reply, RANGE.exec(range ?? '')),
   };
