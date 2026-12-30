@@ -17,3 +17,5 @@ node_modules/
 *.gif
 *.mp4
 *.svg
+# The screenshots of the readme
+!docs/screenshots/*.webp
