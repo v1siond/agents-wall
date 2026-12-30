@@ -2,11 +2,19 @@
 
 We made this page to see every agent at work from one place, on your own machine. Each thread has a title, and the cards of its agents stand side by side under it. The one that leads goes first, then its helpers, then theirs. When a line is full, the cards go on in the next one.
 
+![The wall of a project called garden. The painter's thread has three cards and the gardener's has six, each with its agent's ticket, its model and the last things it wrote. Six of the cards also show a picture or a film.](docs/screenshots/the-wall.webp)
+
+We made up the garden and its agents for these pictures.
+
 A card says which model its agent runs on, or "model not known" when its thread doesn't say. It shows the last things its agent wrote and the pictures and films it made or looked at, with the newest at the bottom. It grows when the pointer is over it, and one click opens the thread in the chat app. At first we only show the agents at work. A button in each thread brings back the ones that have finished. A list at the side has the threads where nobody is working any more.
+
+![The painter's card, grown under the pointer. It says that the agent is working now on the model Fern 2.1, and that its ticket, "Paint the garden gate", is ready for review. Below are the picture of a blue garden gate and what the agent wrote about it.](docs/screenshots/one-card.webp)
 
 The wall shows one project at a time. The row at the top has every project of the chat app that has agents. It says how many are at work in each, and one click changes to it. Each project has its own address, such as http://127.0.0.1:8790/?project=garden, so you can keep one per project. When you open the wall with no project in the address, it shows the last one you opened.
 
 At the end of that row there's a link to the roadmap, at http://127.0.0.1:8790/roadmap. It opens the roadmap of the project you're looking at. A project with no roadmap of its own opens your central page, and the links there lead to the others.
+
+![The row of projects. The garden is open with 9 agents at work, the greenhouse has none, the orchard has 2 and the pond has 1. The link to the roadmap is at the right end.](docs/screenshots/the-projects.webp)
 
 Under its name, each card shows the ticket of its thread. You see the ticket's name, how far it is, and a link to its roadmap and to its pull request when it has them. One click opens each of them in Brave on Windows. A card whose thread has no ticket says "no ticket".
 
